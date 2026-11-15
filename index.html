@@ -40,14 +40,14 @@
         <div>
           <label>Aantal spelers</label>
           <select id="playerCountSelect">
-            <option value="1">1 speler (solo)</option>
+            <option value="1">1 speler</option>
             <option value="2">2 spelers</option>
             <option value="3" selected>3 spelers (standaard)</option>
           </select>
         </div>
 
         <div id="singlePlayerOptions" style="display:none;margin-top:10px;">
-          <label>Vragen per ronde (alleen 1 speler)</label>
+          <label>Vragen per ronde</label>
           <select id="questionsPerRoundSelect">
             <option value="1" selected>1 vraag per ronde</option>
             <option value="3">3 vragen per ronde</option>
@@ -64,7 +64,7 @@
                 <div style="margin-top:10px;">
           <label>
             <input type="checkbox" id="scoreboardEnabledCheckbox" checked />
-            Tussenstand tonen (optioneel)
+            Tussenstand tonen
           </label>
         </div>
 
@@ -78,7 +78,7 @@
         <div style="margin-top:10px;">
           <label>
             <input type="checkbox" id="hostCheatsEnabledCheckbox" />
-            Uitgebreide hostmodus (optioneel)
+            Uitgebreide hostmodus
           </label>
         </div>
 
@@ -98,7 +98,7 @@
         <div>
           <label>
             <input type="checkbox" id="presenterEnabledCheckbox" />
-            Presentator tonen (optioneel)
+            Presentator tonen
           </label>
           <div id="presenterOptions" style="display:none;margin-top:10px;">
             <label>Upload presentatorfoto (verplicht):</label>
@@ -110,7 +110,7 @@
         <div style="margin-top:10px;">
           <label>
             <input type="checkbox" id="juryEnabledCheckbox" />
-            Jury tonen (optioneel)
+            Jury tonen
           </label>
           <div id="juryOptions" style="display:none;margin-top:10px;">
             <label for="juryTypeSelect">Jurybeeld:</label>
@@ -190,6 +190,18 @@
             <option value="8">8</option>
           </select>
         </div>
+        <div style="margin-top:10px;">
+          <label>
+            <input type="checkbox" id="galerijOnlyUnfoundForReviewCheckbox" />
+            Alleen foto's van niet-gevonden antwoorden nabespreken
+          </label>
+        </div>
+        <div style="margin-top:10px;">
+          <label>
+            <input type="checkbox" id="galerijShowLobbyDuringFillCheckbox" />
+            Toon de volledige lobby in plaats van de antwoordenlijst tijdens aanvullen
+          </label>
+        </div>
 
         <hr class="divider" />
         <div>
@@ -206,6 +218,13 @@
             <input id="automaticSceneChangesCheckbox" type="checkbox" checked />
             Automatische scènewissels
           </label>
+        </div>
+        <div id="advancedAutomaticSceneChangesOptions" style="display:none;margin-top:10px;">
+          <label>
+            <input id="advancedAutomaticSceneChangesCheckbox" type="checkbox" />
+            Geavanceerd perspectief (met jury en presentator)
+          </label>
+          <p class="small">Alleen beschikbaar als automatische scènewissels, presentator en jury zijn ingeschakeld.</p>
         </div>
 
         <div style="margin-top:10px;">
@@ -476,6 +495,16 @@
             <button id="playApplause">Applaus</button>
           </div>
         </div>
+        <hr class="divider" />
+        <div id="universalMediaPanel" style="display:none;">
+          <h4>Media</h4>
+          <div id="universalMediaList" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+          <div id="universalMediaUploadControls" style="display:none;margin-top:8px;">
+            <button id="universalMediaUploadBtn" type="button">+ Media uploaden</button>
+            <input id="universalMediaUpload" type="file" accept="image/*,video/*,audio/*" style="display:none" />
+          </div>
+          <div id="universalMediaStatus" class="small" role="status" aria-live="polite"></div>
+        </div>
       </div>
 
     </div>
@@ -544,6 +573,293 @@
           flash('Configuratie gedownload!', 'good');
         });
       }
+
+      const universalMediaPanel = document.getElementById('universalMediaPanel');
+      const universalMediaList = document.getElementById('universalMediaList');
+      const universalMediaUpload = document.getElementById('universalMediaUpload');
+      const universalMediaUploadBtn = document.getElementById('universalMediaUploadBtn');
+      const universalMediaUploadControls = document.getElementById('universalMediaUploadControls');
+      const universalMediaStatus = document.getElementById('universalMediaStatus');
+      let activeUniversalMediaId = null;
+      let universalMediaUploadCounter = 0;
+      const universalMediaIds = new WeakMap();
+
+      const getUniversalMediaId = (media) => {
+        const source = gameConfig.media[media._configIndex];
+        if (!universalMediaIds.has(source)) {
+          universalMediaIds.set(source, `universal-${++universalMediaUploadCounter}`);
+        }
+        return universalMediaIds.get(source);
+      };
+      const setUniversalMediaError = (message) => {
+        universalMediaStatus.textContent = message;
+      };
+      const stopUniversalMedia = () => {
+        if (!activeUniversalMediaId) return;
+        sendDisplayUpdate({
+          type: 'universal_media',
+          action: 'stop',
+          mediaId: activeUniversalMediaId
+        });
+        activeUniversalMediaId = null;
+      };
+
+      window.renderUniversalMediaControls = () => {
+        const hasLoadedConfig = typeof configLoaded !== 'undefined' && configLoaded;
+        const mediaItems = typeof getUniversalMediaItems === 'function' ? getUniversalMediaItems() : [];
+        const runtimeUploadsEnabled =
+          hasLoadedConfig &&
+          typeof isUniversalMediaRuntimeUploadEnabled === 'function' &&
+          isUniversalMediaRuntimeUploadEnabled();
+
+        universalMediaPanel.style.display =
+          hasLoadedConfig && (mediaItems.length > 0 || runtimeUploadsEnabled) ? '' : 'none';
+        universalMediaUploadControls.style.display = runtimeUploadsEnabled ? '' : 'none';
+        if (!hasLoadedConfig || (activeUniversalMediaId && !mediaItems.some(
+          (media) => getUniversalMediaId(media) === activeUniversalMediaId
+        ))) {
+          stopUniversalMedia();
+        }
+
+        universalMediaList.replaceChildren();
+        mediaItems.forEach((media) => {
+          const mediaId = getUniversalMediaId(media);
+          const row = document.createElement('div');
+          row.style.display = 'flex';
+          row.style.gap = '8px';
+          row.style.alignItems = 'center';
+
+          const typeLabel = media.type === 'photo' ? 'Afbeelding' : media.type === 'video' ? 'Video' : 'Audio';
+          const mediaUrl = String(media.url);
+          const sourceName = mediaUrl.startsWith('data:') ? '' : mediaUrl.split(/[\\/]/).pop();
+          const label = media.note || sourceName || typeLabel;
+          const playButton = document.createElement('button');
+          playButton.type = 'button';
+          playButton.className = activeUniversalMediaId === mediaId ? 'secondary' : '';
+          playButton.textContent = activeUniversalMediaId === mediaId
+            ? `⏹ ${label}`
+            : `${media.type === 'photo' ? '📷' : media.type === 'video' ? '🎬' : '🔊'} ${label}`;
+          playButton.title = activeUniversalMediaId === mediaId
+            ? `${typeLabel} stoppen`
+            : media.type === 'photo'
+              ? 'Afbeelding fullscreen tonen'
+              : `${typeLabel} afspelen`;
+          playButton.addEventListener('click', () => {
+            setUniversalMediaError('');
+            if (activeUniversalMediaId === mediaId) {
+              stopUniversalMedia();
+            } else {
+              sendDisplayUpdate({
+                type: 'universal_media',
+                action: 'play',
+                mediaId,
+                media: {
+                  id: mediaId,
+                  type: media.type,
+                  url: media.url,
+                  note: media.note || ''
+                }
+              });
+              activeUniversalMediaId = mediaId;
+            }
+            window.renderUniversalMediaControls();
+          });
+
+          const renameButton = document.createElement('button');
+          renameButton.type = 'button';
+          renameButton.className = 'secondary universal-media-icon-button';
+          renameButton.textContent = '✎';
+          renameButton.title = 'Naam aanpassen';
+          renameButton.setAttribute('aria-label', `Naam aanpassen: ${label}`);
+          renameButton.addEventListener('click', () => {
+            setUniversalMediaError('');
+            const form = document.createElement('form');
+            form.className = 'universal-media-rename';
+            const nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.value = label;
+            nameInput.setAttribute('aria-label', `Nieuwe naam voor ${label}`);
+            const saveButton = document.createElement('button');
+            saveButton.type = 'submit';
+            saveButton.className = 'secondary universal-media-icon-button';
+            saveButton.textContent = '✓';
+            saveButton.title = 'Naam opslaan';
+            saveButton.setAttribute('aria-label', 'Naam opslaan');
+            const cancelButton = document.createElement('button');
+            cancelButton.type = 'button';
+            cancelButton.className = 'secondary universal-media-icon-button';
+            cancelButton.textContent = '×';
+            cancelButton.title = 'Naam aanpassen annuleren';
+            cancelButton.setAttribute('aria-label', 'Naam aanpassen annuleren');
+            cancelButton.addEventListener('click', () => {
+              setUniversalMediaError('');
+              window.renderUniversalMediaControls();
+            });
+            form.addEventListener('submit', (event) => {
+              event.preventDefault();
+              const name = nameInput.value.trim();
+              if (!name) {
+                setUniversalMediaError('Vul een naam in voor de media.');
+                nameInput.focus();
+                return;
+              }
+              gameConfig.media[media._configIndex].note = name;
+              setUniversalMediaError('');
+              window.renderUniversalMediaControls();
+            });
+            form.addEventListener('keydown', (event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setUniversalMediaError('');
+                window.renderUniversalMediaControls();
+              }
+            });
+            form.append(nameInput, saveButton, cancelButton);
+            row.replaceChildren(form);
+            nameInput.focus();
+            nameInput.select();
+          });
+
+          const removeButton = document.createElement('button');
+          removeButton.type = 'button';
+          removeButton.className = 'secondary universal-media-icon-button';
+          removeButton.textContent = '×';
+          removeButton.title = 'Media verwijderen';
+          removeButton.setAttribute('aria-label', `Verwijder ${label}`);
+          removeButton.addEventListener('click', () => {
+            if (activeUniversalMediaId === mediaId) {
+              stopUniversalMedia();
+            }
+            gameConfig.media.splice(media._configIndex, 1);
+            setUniversalMediaError('');
+            window.renderUniversalMediaControls();
+          });
+
+          row.append(playButton, renameButton, removeButton);
+          universalMediaList.appendChild(row);
+        });
+      };
+
+      window.handleUniversalMediaEnded = (mediaId) => {
+        if (activeUniversalMediaId !== mediaId) return;
+        activeUniversalMediaId = null;
+        window.renderUniversalMediaControls();
+      };
+
+      const readMediaFileAsDataUrl = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result !== 'string') {
+            reject(new Error('Het mediabestand kon niet worden gelezen.'));
+            return;
+          }
+          resolve(reader.result);
+        };
+        reader.onerror = () => reject(new Error('Fout bij lezen van het mediabestand.'));
+        reader.readAsDataURL(file);
+      });
+
+      const cacheUniversalMediaInElectron = async (file, mediaType) => {
+        const bridge = window.slimstemensDesktopBridge;
+        if (
+          typeof bridge.beginMediaUpload !== 'function' ||
+          typeof bridge.writeMediaUploadChunk !== 'function' ||
+          typeof bridge.finishMediaUpload !== 'function' ||
+          typeof bridge.abortMediaUpload !== 'function'
+        ) {
+          throw new Error('De Electron-mediacache is niet beschikbaar.');
+        }
+        if (file.size === 0 || file.size > 1024 * 1024 * 1024) {
+          throw new Error('Het mediabestand is leeg of groter dan 1 GB.');
+        }
+        let mimeType = guessMimeType(file.name);
+        if (mediaType === 'video' && /\.(ogg|ogv)$/i.test(file.name)) {
+          mimeType = 'video/ogg';
+        } else if (mediaType === 'audio' && file.type.toLowerCase() === 'audio/webm') {
+          mimeType = 'audio/webm';
+        }
+        if (mimeType === 'application/octet-stream') {
+          throw new Error('Dit bestandsformaat wordt niet ondersteund door de Electron-mediacache.');
+        }
+
+        const uploadId = await bridge.beginMediaUpload(mimeType);
+        try {
+          const chunkSize = 1024 * 1024;
+          for (let offset = 0; offset < file.size; offset += chunkSize) {
+            const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+            await bridge.writeMediaUploadChunk(uploadId, bytes);
+          }
+          return await bridge.finishMediaUpload(uploadId);
+        } catch (error) {
+          try {
+            await bridge.abortMediaUpload(uploadId);
+          } catch (cleanupError) {
+            console.error('Mislukte universele media-upload kon niet worden opgeruimd:', cleanupError);
+          }
+          throw error;
+        }
+      };
+
+      universalMediaUploadBtn.addEventListener('click', () => universalMediaUpload.click());
+
+      universalMediaUpload.addEventListener('change', async () => {
+        const file = universalMediaUpload.files?.[0];
+        if (!file) return;
+
+        if (typeof isUniversalMediaRuntimeUploadEnabled !== 'function' || !isUniversalMediaRuntimeUploadEnabled()) {
+          setUniversalMediaError('Uploaden tijdens het spel is niet ingeschakeld voor deze vragenlijst.');
+          universalMediaUpload.value = '';
+          return;
+        }
+
+        const extension = file.name.split('.').pop()?.toLowerCase() || '';
+        const fileType = file.type.toLowerCase();
+        const mediaType = fileType.startsWith('image/')
+          ? 'photo'
+          : fileType.startsWith('video/')
+            ? 'video'
+            : fileType.startsWith('audio/')
+              ? 'audio'
+              : ['bmp', 'gif', 'jpeg', 'jpg', 'png', 'svg', 'webp'].includes(extension)
+                ? 'photo'
+                : ['avi', 'm4v', 'mkv', 'mov', 'mp4', 'ogv', 'webm'].includes(extension)
+                  ? 'video'
+                  : ['aac', 'flac', 'm4a', 'mp3', 'ogg', 'opus', 'wav'].includes(extension)
+                    ? 'audio'
+                    : null;
+        if (!mediaType) {
+          setUniversalMediaError('Kies een afbeelding, video- of audiobestand.');
+          universalMediaUpload.value = '';
+          return;
+        }
+
+        const configAtUploadStart = gameConfig;
+        universalMediaUploadBtn.disabled = true;
+        setUniversalMediaError('');
+        try {
+          const url = window.slimstemensDesktopBridge
+            ? await cacheUniversalMediaInElectron(file, mediaType)
+            : await readMediaFileAsDataUrl(file);
+          if (gameConfig !== configAtUploadStart || !isUniversalMediaRuntimeUploadEnabled()) {
+            throw new Error('De vragenlijst is tijdens het uploaden gewijzigd.');
+          }
+          gameConfig.media = Array.isArray(gameConfig.media) ? gameConfig.media : [];
+          gameConfig.media.push({
+            type: mediaType,
+            url,
+            note: file.name
+          });
+          window.renderUniversalMediaControls();
+        } catch (error) {
+          console.error('Universele media-upload mislukt:', error);
+          setUniversalMediaError(`Upload mislukt: ${error.message}`);
+        } finally {
+          universalMediaUploadBtn.disabled = false;
+          universalMediaUpload.value = '';
+        }
+      });
+
+      window.renderUniversalMediaControls();
 
       const openConfigBuilderBtn = document.getElementById('openConfigBuilderBtn');
       if (openConfigBuilderBtn) {
@@ -626,6 +942,10 @@
           const galerijPhotoCount = isDutchRules ? 8 : 10;
           const threeSixNineInput = document.getElementById('threeSixNineCount');
           const galerijPhotoSelect = document.getElementById('galerijPhotoCount');
+          const galerijOnlyUnfoundForReviewCheckbox =
+            document.getElementById('galerijOnlyUnfoundForReviewCheckbox');
+          const galerijShowLobbyDuringFillCheckbox =
+            document.getElementById('galerijShowLobbyDuringFillCheckbox');
 
           if (threeSixNineInput) threeSixNineInput.value = threeSixNineCount;
           if (typeof setThreeSixNineMax === 'function') {
@@ -635,6 +955,12 @@
             galerijPhotoSelect.value = galerijPhotoCount;
             galerijPhotoSelect.dispatchEvent(new Event('change'));
           }
+          if (galerijOnlyUnfoundForReviewCheckbox) {
+            galerijOnlyUnfoundForReviewCheckbox.checked = isDutchRules;
+          }
+          if (galerijShowLobbyDuringFillCheckbox) {
+            galerijShowLobbyDuringFillCheckbox.checked = !isDutchRules;
+          }
 
           if (typeof gameConfig !== 'undefined' && gameConfig) {
             gameConfig.settings = gameConfig.settings || {};
@@ -642,7 +968,30 @@
             gameConfig.settings.threeSixNine.maxQuestions = threeSixNineCount;
             gameConfig.settings.galerij = gameConfig.settings.galerij || {};
             gameConfig.settings.galerij.photoCount = galerijPhotoCount;
+            gameConfig.settings.galerij.onlyUnfoundForReview = isDutchRules;
+            gameConfig.settings.galerij.showLobbyDuringFill = !isDutchRules;
           }
+        });
+      }
+
+      const galerijOnlyUnfoundForReviewCheckbox = document.getElementById('galerijOnlyUnfoundForReviewCheckbox');
+      if (galerijOnlyUnfoundForReviewCheckbox) {
+        galerijOnlyUnfoundForReviewCheckbox.addEventListener('change', function () {
+          if (typeof gameConfig === 'undefined' || !gameConfig) return;
+          gameConfig.settings = gameConfig.settings || {};
+          gameConfig.settings.galerij = gameConfig.settings.galerij || {};
+          gameConfig.settings.galerij.onlyUnfoundForReview = this.checked;
+        });
+      }
+
+      const galerijShowLobbyDuringFillCheckbox =
+        document.getElementById('galerijShowLobbyDuringFillCheckbox');
+      if (galerijShowLobbyDuringFillCheckbox) {
+        galerijShowLobbyDuringFillCheckbox.addEventListener('change', function () {
+          if (typeof gameConfig === 'undefined' || !gameConfig) return;
+          gameConfig.settings = gameConfig.settings || {};
+          gameConfig.settings.galerij = gameConfig.settings.galerij || {};
+          gameConfig.settings.galerij.showLobbyDuringFill = this.checked;
         });
       }
 
@@ -679,6 +1028,25 @@
       }
 
       const presenterCheckbox = document.getElementById('presenterEnabledCheckbox');
+      const advancedAutomaticSceneChangesCheckbox =
+        document.getElementById('advancedAutomaticSceneChangesCheckbox');
+      const advancedAutomaticSceneChangesOptions =
+        document.getElementById('advancedAutomaticSceneChangesOptions');
+      function updateAdvancedAutomaticSceneChangesAvailability() {
+        const isAvailable = !!document.getElementById('automaticSceneChangesCheckbox')?.checked &&
+          !!presenterCheckbox?.checked &&
+          !!document.getElementById('juryEnabledCheckbox')?.checked;
+        if (advancedAutomaticSceneChangesOptions) {
+          advancedAutomaticSceneChangesOptions.style.display = isAvailable ? '' : 'none';
+        }
+        if (advancedAutomaticSceneChangesCheckbox) {
+          advancedAutomaticSceneChangesCheckbox.disabled = !isAvailable;
+          if (!isAvailable) {
+            advancedAutomaticSceneChangesCheckbox.checked = false;
+          }
+        }
+      }
+
       if (presenterCheckbox) {
         presenterCheckbox.addEventListener('change', function () {
           presenterEnabled = this.checked;
@@ -703,6 +1071,7 @@
           if (typeof window.updatePerspectiveMenu === 'function') {
             window.updatePerspectiveMenu();
           }
+          updateAdvancedAutomaticSceneChangesAvailability();
         });
       }
 
@@ -747,6 +1116,7 @@
           if (typeof window.updatePerspectiveMenu === 'function') {
             window.updatePerspectiveMenu();
           }
+          updateAdvancedAutomaticSceneChangesAvailability();
         });
       }
 
@@ -1007,12 +1377,36 @@
             config.settings.automaticSceneChanges?.enabled !== false;
           automaticSceneChangesCheckbox.dispatchEvent(new Event('change'));
         }
+        const advancedAutomaticSceneChangesCheckbox =
+          document.getElementById('advancedAutomaticSceneChangesCheckbox');
+        if (advancedAutomaticSceneChangesCheckbox) {
+          advancedAutomaticSceneChangesCheckbox.checked =
+            config.settings.advancedAutomaticSceneChanges?.enabled === true;
+          updateAdvancedAutomaticSceneChangesAvailability();
+          advancedAutomaticSceneChangesCheckbox.dispatchEvent(new Event('change'));
+        }
 
         const openDeurAnimationCheckbox =
           document.getElementById('openDeurQuestionerAnimationCheckbox');
         if (openDeurAnimationCheckbox &&
             typeof config.settings.opendeur?.animateQuestionerSelection === 'boolean') {
           openDeurAnimationCheckbox.checked = config.settings.opendeur.animateQuestionerSelection;
+        }
+
+        const galerijReviewCheckbox = document.getElementById('galerijOnlyUnfoundForReviewCheckbox');
+        if (galerijReviewCheckbox) {
+          galerijReviewCheckbox.checked = config.settings.galerij?.onlyUnfoundForReview === true;
+        }
+
+        const galerijShowLobbyDuringFillCheckbox =
+          document.getElementById('galerijShowLobbyDuringFillCheckbox');
+        if (galerijShowLobbyDuringFillCheckbox) {
+          const configuredShowLobbyDuringFill = config.settings.galerij?.showLobbyDuringFill;
+          galerijShowLobbyDuringFillCheckbox.checked =
+            typeof configuredShowLobbyDuringFill === 'boolean'
+              ? configuredShowLobbyDuringFill
+              : galerijShowLobbyDuringFillCheckbox.checked;
+          galerijShowLobbyDuringFillCheckbox.dispatchEvent(new Event('change'));
         }
 
         // Intro / Outro instellingen
@@ -1214,9 +1608,39 @@
       let threeSixNineImagePerspectiveVisible = false;
       let threeSixNineOptionsPerspectiveMode = 'together';
       let questionQuarterPerspective = null;
+      let openDeurAdvancedPerspectiveTimer = null;
+      let openDeurAdvancedPerspectiveQueue = [];
+      let openDeurAdvancedPerspectiveRequest = 0;
+      let openDeurAdvancedLastPerspectiveKey = null;
       let automaticSceneChangesEnabled =
         window.pendingUiConfig?.settings?.automaticSceneChanges?.enabled !== false;
       window.automaticSceneChangesEnabled = automaticSceneChangesEnabled;
+      function syncAdvancedAutomaticSceneChangesState() {
+        updateAdvancedAutomaticSceneChangesAvailability();
+        const wasEnabled = window.advancedAutomaticSceneChangesEnabled === true;
+        const isEnabled = !!advancedAutomaticSceneChangesCheckbox?.checked;
+        window.advancedAutomaticSceneChangesEnabled = isEnabled;
+        if (!wasEnabled && isEnabled && isAdvancedPerspectiveCycleActive()) {
+          if (thinkingTimerInterval && hasActiveAdvancedPerspectiveTurn()) {
+            window.startAdvancedPerspectiveCycle?.();
+          } else {
+            window.applyAdvancedPerspectiveCycleView?.({ type: 'presenter' });
+          }
+        }
+        if (wasEnabled && !isEnabled) {
+          window.stopAdvancedPerspectiveCycle?.();
+          if (automaticSceneChangesEnabled && isAdvancedPerspectiveCycleRound()) {
+            const mode = thinkingTimerInterval && hasActiveAdvancedPerspectiveTurn()
+              ? 'player'
+              : 'normal';
+            window.applyOpenDeurForcedPerspective?.(mode, activePlayerIndex, 0);
+          }
+        }
+      }
+      syncAdvancedAutomaticSceneChangesState();
+      advancedAutomaticSceneChangesCheckbox?.addEventListener('change', syncAdvancedAutomaticSceneChangesState);
+      presenterCheckbox?.addEventListener('change', syncAdvancedAutomaticSceneChangesState);
+      juryCheckbox?.addEventListener('change', syncAdvancedAutomaticSceneChangesState);
       let finaleCandidatePerspectivePlayerIndex = null;
       let finaleFaceoffPerspectiveActive = false;
       let activePerspectiveHotkeyGroup = null;
@@ -1348,6 +1772,167 @@
           automaticSceneChangesEnabled
         });
       }
+      window.setQuestionQuarterPerspective = setQuestionQuarterPerspective;
+      window.getOpenDeurPresenterPerspective = () => ({
+        type: 'presenter',
+        photoData: presenterPhotoData,
+        mode: juryMode
+      });
+      window.getAdvancedQuestionQuarterPerspective = (showPresenter = false) => {
+        const perspective = showPresenter ||
+          (isAdvancedPerspectiveCycleActive() && !questionQuarterPerspective)
+          ? { type: 'presenter' }
+          : questionQuarterPerspective;
+        if (!perspective) return null;
+        return {
+          ...perspective,
+          photoData: perspective.type === 'presenter' ? presenterPhotoData : juryPhotoData,
+          mode: juryMode
+        };
+      };
+
+      function isAdvancedPerspectiveCycleRound() {
+        return ['opendeur', 'puzzel', 'galerij'].includes(perRoundState?.round);
+      }
+
+      function isAdvancedPerspectiveCycleActive() {
+        return automaticSceneChangesEnabled &&
+          window.advancedAutomaticSceneChangesEnabled === true &&
+          presenterEnabled &&
+          juryEnabled &&
+          isAdvancedPerspectiveCycleRound();
+      }
+
+      function hasActiveAdvancedPerspectiveTurn() {
+        if (perRoundState?.round === 'opendeur') {
+          return !!perRoundState.currentQuestion && !perRoundState.openDeurAwaitingReturn;
+        }
+        if (perRoundState?.round === 'puzzel') {
+          return !!perRoundState.currentPuzzel && perRoundState.timerRunning === true;
+        }
+        if (perRoundState?.round === 'galerij') {
+          return galleryTimerRunning &&
+            (galleryPhase === 'main' || galleryPhase === 'aanvul');
+        }
+        return false;
+      }
+
+      function getAdvancedPerspectiveKey(perspective) {
+        return perspective.type === 'player'
+          ? `player:${perspective.playerIndex}`
+          : perspective.type;
+      }
+
+      function getAdvancedPerspectiveCycle() {
+        return [
+          { type: 'presenter' },
+          { type: 'lobby' },
+          ...players
+            .filter(player => player.index !== activePlayerIndex)
+            .map(player => ({ type: 'player', playerIndex: player.index })),
+          { type: 'jury' }
+        ];
+      }
+
+      function shuffleAdvancedPerspectives(perspectives) {
+        for (let index = perspectives.length - 1; index > 0; index -= 1) {
+          const swapIndex = Math.floor(Math.random() * (index + 1));
+          [perspectives[index], perspectives[swapIndex]] =
+            [perspectives[swapIndex], perspectives[index]];
+        }
+        if (perspectives.length > 1 &&
+            getAdvancedPerspectiveKey(perspectives[0]) === openDeurAdvancedLastPerspectiveKey) {
+          const nextDifferentIndex = perspectives.findIndex((perspective, index) =>
+            index > 0 &&
+            getAdvancedPerspectiveKey(perspective) !== openDeurAdvancedLastPerspectiveKey
+          );
+          if (nextDifferentIndex > 0) {
+            [perspectives[0], perspectives[nextDifferentIndex]] =
+              [perspectives[nextDifferentIndex], perspectives[0]];
+          }
+        }
+        return perspectives;
+      }
+
+      function applyAdvancedPerspectiveCycleView(perspective) {
+        if (!isAdvancedPerspectiveCycleActive()) return false;
+        cancelAutomaticScenePerspectiveChange();
+        if (threeSixNineLobbyPerspectiveActive) setThreeSixNineLobbyPerspective(false);
+        showingPresenter = false;
+        showingPresenterFullscreen = false;
+        showingJury = false;
+        showingJuryFullscreen = false;
+        updatePresenterToggleLabel();
+        updateJuryToggleLabel();
+        sendDisplayUpdate({ type: 'presenter_toggle', showing: false, photoData: null });
+        sendJuryToggle(false);
+        setQuestionQuarterPerspective(perspective);
+        return true;
+      }
+
+      function clearAdvancedPerspectiveCycle() {
+        openDeurAdvancedPerspectiveRequest += 1;
+        if (openDeurAdvancedPerspectiveTimer !== null) {
+          clearTimeout(openDeurAdvancedPerspectiveTimer);
+          openDeurAdvancedPerspectiveTimer = null;
+        }
+        openDeurAdvancedPerspectiveQueue = [];
+      }
+
+      function scheduleAdvancedPerspectiveCycle(request) {
+        const delay = 4000 + Math.floor(Math.random() * 1001);
+        openDeurAdvancedPerspectiveTimer = setTimeout(() => {
+          openDeurAdvancedPerspectiveTimer = null;
+          if (request !== openDeurAdvancedPerspectiveRequest) return;
+          if (
+            !isAdvancedPerspectiveCycleActive() ||
+            !hasActiveAdvancedPerspectiveTurn() ||
+            !thinkingTimerInterval
+          ) {
+            clearAdvancedPerspectiveCycle();
+            return;
+          }
+
+          if (openDeurAdvancedPerspectiveQueue.length === 0) {
+            openDeurAdvancedPerspectiveQueue = shuffleAdvancedPerspectives(
+              getAdvancedPerspectiveCycle()
+            );
+          }
+          const perspective = openDeurAdvancedPerspectiveQueue.shift();
+          if (!perspective || !applyAdvancedPerspectiveCycleView(perspective)) {
+            clearAdvancedPerspectiveCycle();
+            return;
+          }
+          openDeurAdvancedLastPerspectiveKey = getAdvancedPerspectiveKey(perspective);
+          scheduleAdvancedPerspectiveCycle(request);
+        }, delay);
+      }
+
+      window.startAdvancedPerspectiveCycle = () => {
+        if (!isAdvancedPerspectiveCycleActive() ||
+            !hasActiveAdvancedPerspectiveTurn() ||
+            !thinkingTimerInterval) return false;
+        if (!applyAutomaticScenePerspective('player', activePlayerIndex, 0)) return false;
+        clearAdvancedPerspectiveCycle();
+        openDeurAdvancedLastPerspectiveKey = 'presenter';
+        openDeurAdvancedPerspectiveQueue = shuffleAdvancedPerspectives(
+          getAdvancedPerspectiveCycle().filter(perspective => perspective.type !== 'presenter')
+        );
+        if (!applyAdvancedPerspectiveCycleView({ type: 'presenter' })) return false;
+        scheduleAdvancedPerspectiveCycle(openDeurAdvancedPerspectiveRequest);
+        return true;
+      };
+
+      window.stopAdvancedPerspectiveCycle = (showPresenter = false) => {
+        clearAdvancedPerspectiveCycle();
+        if (showPresenter && isAdvancedPerspectiveCycleActive()) {
+          applyAdvancedPerspectiveCycleView({ type: 'presenter' });
+          openDeurAdvancedLastPerspectiveKey = 'presenter';
+        }
+      };
+      window.startOpenDeurAdvancedPerspectiveCycle = window.startAdvancedPerspectiveCycle;
+      window.stopOpenDeurAdvancedPerspectiveCycle = window.stopAdvancedPerspectiveCycle;
+      window.applyAdvancedPerspectiveCycleView = applyAdvancedPerspectiveCycleView;
 
       const AUTOMATIC_SCENE_CHANGE_DELAY_MS = 1000;
       let automaticScenePerspectiveTimer = null;
@@ -1402,17 +1987,21 @@
             fullscreenPlayer: false,
             playerIndex: null
           });
-          setQuestionQuarterPerspective(null);
+          if (!isAdvancedPerspectiveCycleActive()) {
+            setQuestionQuarterPerspective(null);
+          }
         } else if (mode === 'player') {
           const player = players.find(candidate => candidate.index === playerIndex);
-          questionQuarterPerspective = null;
           selectedPerspectivePlayerIndex = playerIndex;
           updatePerspectiveMenu();
-          sendDisplayUpdate({
-            type: 'question_quarter_perspective',
-            perspective: null,
-            automaticSceneChangesEnabled
-          });
+          if (!isAdvancedPerspectiveCycleActive()) {
+            questionQuarterPerspective = null;
+            sendDisplayUpdate({
+              type: 'question_quarter_perspective',
+              perspective: null,
+              automaticSceneChangesEnabled
+            });
+          }
           sendDisplayUpdate({
             type: 'universal_perspective',
             fullscreenLobby: false,
@@ -1469,6 +2058,12 @@
       function setFinaleCandidatePerspective(player) {
         const showing = finaleCandidatePerspectivePlayerIndex !== player.index;
         finaleCandidatePerspectivePlayerIndex = showing ? player.index : null;
+        const finalistSide = players
+          .filter(candidate => !candidate.isOut)
+          .slice(0, 2)
+          .findIndex(candidate => candidate.index === player.index) === 0
+            ? 'left'
+            : 'right';
 
         if (showing) {
           selectedPerspectivePlayerIndex = null;
@@ -1495,11 +2090,12 @@
           showing,
           playerIndex: player.index,
           playerName: player.name,
-          photoUrl: player.photoUrl
+          photoUrl: player.photoUrl,
+          side: finalistSide
         });
       }
 
-      const resetPerspectiveMenuSelection = () => {
+      const resetPerspectiveMenuSelection = ({ preserveQuestionQuarter = false } = {}) => {
         clearPerspectiveHotkeyGroup();
         if (typeof window.cancelAutomaticScenePerspectiveChange === 'function') {
           window.cancelAutomaticScenePerspectiveChange();
@@ -1519,7 +2115,9 @@
             mode: threeSixNineOptionsPerspectiveMode
           });
         }
-        questionQuarterPerspective = null;
+        if (!preserveQuestionQuarter) {
+          questionQuarterPerspective = null;
+        }
         finaleCandidatePerspectivePlayerIndex = null;
         finaleFaceoffPerspectiveActive = false;
         showingPresenter = false;
@@ -1528,7 +2126,9 @@
         showingJuryFullscreen = false;
         updatePresenterToggleLabel();
         updateJuryToggleLabel();
-        sendDisplayUpdate({ type: 'question_quarter_perspective', perspective: null });
+        if (!preserveQuestionQuarter) {
+          sendDisplayUpdate({ type: 'question_quarter_perspective', perspective: null });
+        }
         sendDisplayUpdate({ type: 'finale_candidate_perspective', showing: false });
         sendDisplayUpdate({ type: 'finale_faceoff_perspective', showing: false });
         sendDisplayUpdate({ type: 'presenter_toggle', showing: false, photoData: null });
@@ -1540,7 +2140,7 @@
           playerIndex: null
         });
         sendDisplayUpdate({ type: 'three_six_nine_lobby_perspective', showing: false });
-        updatePerspectiveMenu();
+        updatePerspectiveMenu({ preserveQuestionQuarter });
       };
 
       function setThreeSixNineLobbyPerspective(showing) {
@@ -1600,7 +2200,7 @@
         setThreeSixNineOptionsPerspective('together');
       };
 
-      function updatePerspectiveMenu() {
+      function updatePerspectiveMenu({ preserveQuestionQuarter = false } = {}) {
         const candidatePerspectives = document.getElementById('candidatePerspectives');
         const presenterJuryPerspectives = document.getElementById('presenterJuryPerspectives');
         const finalePerspectives = document.getElementById('finalePerspectives');
@@ -1662,7 +2262,9 @@
           sendDisplayUpdate({ type: 'finale_faceoff_perspective', showing: false });
           if (questionQuarterPerspective) {
             questionQuarterPerspective = null;
-            sendDisplayUpdate({ type: 'question_quarter_perspective', perspective: null });
+            if (!preserveQuestionQuarter) {
+              sendDisplayUpdate({ type: 'question_quarter_perspective', perspective: null });
+            }
           }
           if (finaleCandidatePerspectivePlayerIndex !== null) {
             finaleCandidatePerspectivePlayerIndex = null;
@@ -1683,7 +2285,10 @@
           if (perspective.type === 'lobby') {
             return fullscreenLobbyPerspectiveActive ||
               threeSixNineLobbyPerspectiveActive ||
-              selectedPerspectivePlayerIndex !== null;
+              (
+                selectedPerspectivePlayerIndex !== null &&
+                !isAdvancedPerspectiveCycleActive()
+              );
           }
           if (perspective.type === 'player') {
             return selectedPerspectivePlayerIndex === perspective.playerIndex;
@@ -2115,6 +2720,7 @@
       document.getElementById('automaticSceneChangesCheckbox').addEventListener('change', event => {
         automaticSceneChangesEnabled = event.target.checked;
         window.automaticSceneChangesEnabled = automaticSceneChangesEnabled;
+        syncAdvancedAutomaticSceneChangesState();
         if (typeof window.cancelAutomaticScenePerspectiveChange === 'function') {
           window.cancelAutomaticScenePerspectiveChange();
         }

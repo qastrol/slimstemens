@@ -19,7 +19,8 @@ wss.on('connection', function connection(ws) {
   // Verwerk inkomende berichten (van de Host Tool: index.html)
   ws.on('message', function incoming(message) {
     const messageString = message.toString();
-    console.log(`Ontvangen bericht: ${messageString}`);
+    const messageType = messageString.match(/^\s*\{\s*"type"\s*:\s*"([^"]+)"/)?.[1] || 'onbekend';
+    console.log(`Ontvangen bericht (${messageString.length} tekens, type: ${messageType}).`);
 
     // Stuur het bericht door naar ALLE andere clients (inclusief de display)
     clients.forEach(client => {

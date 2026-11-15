@@ -746,6 +746,21 @@
     box-shadow: 0 0 40px rgba(0,0,0,0.5);
         }
 
+#opendeur-vraag-grid .part4-status.advanced-perspective-cycle-active >
+  :not(.question-quarter-perspective-viewport) {
+  visibility: hidden;
+}
+
+#scene-round-puzzel-active .puzzel-info.advanced-perspective-cycle-active >
+  :not(.question-quarter-perspective-viewport) {
+  visibility: hidden;
+}
+
+.galerij-round-grid .part4-status.advanced-perspective-cycle-active >
+  :not(.question-quarter-perspective-viewport) {
+  visibility: hidden;
+}
+
 #od-vragensteller-naam {
     font-size: 4.0em; 
     font-weight: 900;

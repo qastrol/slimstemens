@@ -6,6 +6,7 @@
   const collectiefList = document.getElementById('collectiefList');
   const finaleList = document.getElementById('finaleList');
   const prefillPlayersList = document.getElementById('prefillPlayersList');
+  const universalMediaList = document.getElementById('universalMediaList');
 
   const addThreeSixNineBtn = document.getElementById('addThreeSixNineBtn');
   const addOpenDeurBtn = document.getElementById('addOpenDeurBtn');
@@ -13,8 +14,8 @@
   const addGalerijBtn = document.getElementById('addGalerijBtn');
   const addCollectiefBtn = document.getElementById('addCollectiefBtn');
   const addFinaleBtn = document.getElementById('addFinaleBtn');
+  const addUniversalMediaBtn = document.getElementById('addUniversalMediaBtn');
 
-  const downloadBuilderJsonBtn = document.getElementById('downloadBuilderJsonBtn');
   const downloadBuilderZipBtn = document.getElementById('downloadBuilderZipBtn');
   const builderImportInput = document.getElementById('builderImportInput');
   const builderStatus = document.getElementById('builderStatus');
@@ -28,6 +29,8 @@
   const settingPresenterPhotoUpload = document.getElementById('settingPresenterPhotoUpload');
   const settingJuryPhotoPath = document.getElementById('settingJuryPhotoPath');
   const settingJuryPhotoUpload = document.getElementById('settingJuryPhotoUpload');
+  const brandingLogoPath = document.getElementById('brandingLogoPath');
+  const brandingLogoUpload = document.getElementById('brandingLogoUpload');
 
   let uid = 0;
 
@@ -54,6 +57,28 @@
 
   function normalizePath(value) {
     return String(value || '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  }
+
+  function normalizeDiscordWebhookUrl(value) {
+    const rawUrl = String(value || '').trim();
+    let url;
+    try {
+      url = new URL(rawUrl);
+    } catch (error) {
+      throw new Error('Vul een geldige Discord webhook-URL in.');
+    }
+
+    if (
+      url.protocol !== 'https:' ||
+      !['discord.com', 'discordapp.com'].includes(url.hostname) ||
+      !/^\/api\/webhooks\/\d+\/[^/]+\/?$/.test(url.pathname) ||
+      url.username ||
+      url.password
+    ) {
+      throw new Error('Gebruik een HTTPS-webhook-URL van discord.com of discordapp.com.');
+    }
+
+    return url.toString();
   }
 
   function splitAnswers(value) {
@@ -231,6 +256,33 @@
 
     if (presenterScriptsOptions) {
       presenterScriptsOptions.style.display = document.getElementById('settingPresenterScriptsEnabled')?.checked ? '' : 'none';
+    }
+
+    const advancedAutomaticSceneChangesEnabled = [
+      'settingAutomaticSceneChanges',
+      'settingPresenterEnabled',
+      'settingJuryEnabled'
+    ].every(id => !!document.getElementById(id)?.checked);
+    const advancedAutomaticSceneChangesOptions = document.getElementById('advancedAutomaticSceneChangesOptions');
+    const advancedAutomaticSceneChangesCheckbox = document.getElementById('settingAdvancedAutomaticSceneChanges');
+    if (advancedAutomaticSceneChangesOptions) {
+      advancedAutomaticSceneChangesOptions.style.display = advancedAutomaticSceneChangesEnabled ? '' : 'none';
+    }
+    if (advancedAutomaticSceneChangesCheckbox) {
+      advancedAutomaticSceneChangesCheckbox.disabled = !advancedAutomaticSceneChangesEnabled;
+      if (!advancedAutomaticSceneChangesEnabled) {
+        advancedAutomaticSceneChangesCheckbox.checked = false;
+      }
+    }
+
+    const discordWebhookEnabled = !!document.getElementById('discordWebhookEnabled')?.checked;
+    const discordWebhookOptions = document.getElementById('discordWebhookOptions');
+    const discordWebhookUrl = document.getElementById('discordWebhookUrl');
+    if (discordWebhookOptions) {
+      discordWebhookOptions.style.display = discordWebhookEnabled ? '' : 'none';
+    }
+    if (discordWebhookUrl) {
+      discordWebhookUrl.required = discordWebhookEnabled;
     }
 
     updatePrefillVisibility();
@@ -446,7 +498,7 @@
   function createMediaInput(labelText, defaultPath = '', autoPrefix = 'media', options = {}) {
     const {
       placeholder = `${autoPrefix}/bestandsnaam`,
-      helperText = 'Voeg een media-pad toe als dit veld media gebruikt.',
+      helperText = '',
       required = false,
       uploadAccept = '',
       uploadTitle = 'Selecteer bestand'
@@ -469,9 +521,12 @@
     }
     uploadInput.title = uploadTitle;
 
-    const helper = document.createElement('p');
-    helper.className = 'helper';
-    helper.textContent = helperText;
+    let helper = null;
+    if (helperText) {
+      helper = document.createElement('p');
+      helper.className = 'helper';
+      helper.textContent = helperText;
+    }
 
     uploadInput.addEventListener('change', () => {
       const file = uploadInput.files && uploadInput.files[0];
@@ -487,7 +542,9 @@
     mediaRow.appendChild(uploadInput);
 
     wrapper.appendChild(mediaRow);
-    wrapper.appendChild(helper);
+    if (helper) {
+      wrapper.appendChild(helper);
+    }
 
     return { wrapper, pathInput: pathField.input, fileInput: uploadInput, helper };
   }
@@ -521,6 +578,22 @@
 
       const safeName = file.name.replace(/\s+/g, '_');
       settingJuryPhotoPath.value = `media/jury/${safeName}`;
+    });
+  }
+
+  function wireBrandingLogoUpload() {
+    if (!brandingLogoPath || !brandingLogoUpload) {
+      return;
+    }
+
+    brandingLogoUpload.addEventListener('change', () => {
+      const file = brandingLogoUpload.files && brandingLogoUpload.files[0];
+      if (!file) {
+        return;
+      }
+
+      const safeName = file.name.replace(/\s+/g, '_');
+      brandingLogoPath.value = `media/branding/${safeName}`;
     });
   }
 
@@ -820,7 +893,7 @@
   function addOpenDeurItem(data = {}) {
     const item = createItemShell(openDeurList, 'Open Deur vraag', { indexed: true });
 
-    const fromField = createTextField('Van (vragensteller)', data.from || data.questioner || '');
+    const fromField = createTextField('Naam van vragensteller', data.from || data.questioner || '');
     const questionField = createTextField('Vraag', data.question || data.text || '');
     const hideNameLabel = document.createElement('label');
     const hideNameInput = document.createElement('input');
@@ -836,13 +909,13 @@
       'media/opendeur',
       {
         placeholder: 'Vragensteller introvideo',
-        helperText: 'Optioneel voor Open Deur: gebruik een intro-video voor de vraagsteller en de vraag (waarin bijvoorbeeld de vraag door iemand gesteld wordt).',
+        helperText: 'Optioneel: gebruik een introvideo voor de vraagsteller en de vraag.',
         uploadAccept: 'video/*',
         uploadTitle: 'Kies een video'
       }
     );
     const thumbnailField = createMediaInput(
-      'Thumbnail afbeelding (verplicht bij video)',
+      'Thumbnail afbeelding',
       data.introThumbnailUrl || data.thumbnailUrl || data.introImageUrl || data.posterUrl || '',
       'media/opendeur',
       {
@@ -1024,6 +1097,42 @@
     item.append(nameField.label, mediaField.wrapper);
   }
 
+  function addUniversalMediaItem(data = {}) {
+    const item = createItemShell(universalMediaList, 'Universele media');
+    const typeLabel = document.createElement('label');
+    typeLabel.textContent = 'Type';
+    const typeSelect = document.createElement('select');
+    typeSelect.className = 'field-universal-media-type';
+    [
+      ['photo', 'Afbeelding'],
+      ['video', 'Video'],
+      ['audio', 'Audio']
+    ].forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      typeSelect.appendChild(option);
+    });
+    typeSelect.value = ['photo', 'video', 'audio'].includes(data.type) ? data.type : 'photo';
+    typeLabel.appendChild(typeSelect);
+
+    const noteField = createTextField('Naam (optioneel)', data.note || data.remarks || '');
+    noteField.input.classList.add('field-universal-media-note');
+    const mediaField = createMediaInput(
+      'Bestandspad',
+      data.url || '',
+      'media/universal',
+      {
+        placeholder: 'media/universal/bestandsnaam',
+        helperText: 'Upload het bestand of vul het pad in. Het bestand wordt met de ZIP-export meegestuurd.',
+        uploadAccept: 'image/*,video/*,audio/*',
+        uploadTitle: 'Kies een universeel mediabestand'
+      }
+    );
+    mediaField.pathInput.classList.add('field-universal-media-url');
+    item.append(typeLabel, noteField.label, mediaField.wrapper);
+  }
+
   function getMetadata() {
     return {
       name: document.getElementById('metaName')?.value?.trim() || 'Custom Game',
@@ -1034,11 +1143,12 @@
   }
 
   function getSettings() {
+    const discordWebhookEnabled = !!document.getElementById('discordWebhookEnabled')?.checked;
     const settings = {
       branding: {
         titlePrefix: document.getElementById('brandingPrefix').value.trim() || 'de slimste mens',
         titleSuffix: document.getElementById('brandingSuffix').value.trim() || 'van twitch',
-        logoPath: 'assets/slimstemens.png'
+        logoPath: normalizePath(brandingLogoPath?.value) || 'assets/slimstemens.png'
       },
       bumpers: {
         enabled: !!document.getElementById('settingBumpersEnabled')?.checked
@@ -1049,8 +1159,20 @@
       automaticSceneChanges: {
         enabled: !!document.getElementById('settingAutomaticSceneChanges')?.checked
       },
+      advancedAutomaticSceneChanges: {
+        enabled: !!document.getElementById('settingAdvancedAutomaticSceneChanges')?.checked &&
+          !!document.getElementById('settingAutomaticSceneChanges')?.checked &&
+          !!document.getElementById('settingPresenterEnabled')?.checked &&
+          !!document.getElementById('settingJuryEnabled')?.checked
+      },
       hostCheats: {
         enabled: !!document.getElementById('settingHostCheatsEnabled')?.checked
+      },
+      universalMedia: {
+        allowRuntimeUploads: !!document.getElementById('allowUniversalMediaUploads')?.checked
+      },
+      discordWebhook: {
+        enabled: discordWebhookEnabled
       },
       game: {
         startSeconds: Math.max(10, parseInt(document.getElementById('settingStartSeconds')?.value, 10) || 60)
@@ -1098,7 +1220,9 @@
       galerij: {
         shuffle: !!document.getElementById('shuffleGalerij').checked,
         photoCount: Math.max(1, parseInt(document.getElementById('photoCountGalerij').value, 10) || 10),
-        manualAssignment: !!document.getElementById('manualAssignmentGalerij').checked
+        manualAssignment: !!document.getElementById('manualAssignmentGalerij').checked,
+        onlyUnfoundForReview: !!document.getElementById('galerijOnlyUnfoundForReview').checked,
+        showLobbyDuringFill: !!document.getElementById('galerijShowLobbyDuringFill').checked
       },
       collectief: {
         shuffle: !!document.getElementById('shuffleCollectief').checked,
@@ -1109,6 +1233,12 @@
         shuffle: !!document.getElementById('shuffleFinale').checked
       }
     };
+
+    if (discordWebhookEnabled) {
+      settings.discordWebhook.webhookUrl = normalizeDiscordWebhookUrl(
+        document.getElementById('discordWebhookUrl')?.value
+      );
+    }
 
     const presenterPhotoPath = settingPresenterPhotoPath?.value?.trim() || '';
     if (presenterPhotoPath) {
@@ -1171,6 +1301,7 @@
     return {
       playerCount,
       questionsPerRound,
+      shufflePlayers: !!document.getElementById('prefillShufflePlayers')?.checked,
       players: playerSlots
     };
   }
@@ -1445,6 +1576,7 @@
     return {
       metadata,
       settings,
+      media: buildUniversalMedia(),
       threeSixNine: buildThreeSixNine(),
       opendeur: buildOpenDeur(),
       puzzel: buildPuzzel(),
@@ -1452,6 +1584,27 @@
       collectief: buildCollectief(),
       finale: buildFinale()
     };
+  }
+
+  function buildUniversalMedia() {
+    const items = [];
+    universalMediaList.querySelectorAll(':scope > .item').forEach((item, index) => {
+      const url = item.querySelector('.field-universal-media-url')?.value?.trim() || '';
+      const note = item.querySelector('.field-universal-media-note')?.value?.trim() || '';
+      if (!url && !note) {
+        return;
+      }
+      if (!url) {
+        throw new Error(`Universele media ${index + 1}: bestandspad is verplicht.`);
+      }
+
+      items.push({
+        type: item.querySelector('.field-universal-media-type')?.value || 'photo',
+        url: normalizePath(url),
+        ...(note ? { note } : {})
+      });
+    });
+    return items;
   }
 
   function collectMediaFilesForZip() {
@@ -1468,7 +1621,7 @@
         return;
       }
 
-      entries.push({ file, targetPath });
+      entries.push({ file, targetPath, pathInput });
     });
 
     return entries;
@@ -1494,7 +1647,10 @@
       }
 
       used.add(targetPath.toLowerCase());
-      return { ...entry, targetPath };
+      if (entry.pathInput) {
+        entry.pathInput.value = targetPath;
+      }
+      return { file: entry.file, targetPath };
     });
   }
 
@@ -1505,6 +1661,9 @@
 
     document.getElementById('brandingPrefix').value = config?.settings?.branding?.titlePrefix || 'de slimste mens';
     document.getElementById('brandingSuffix').value = config?.settings?.branding?.titleSuffix || 'van twitch';
+    if (brandingLogoPath) {
+      brandingLogoPath.value = config?.settings?.branding?.logoPath || '';
+    }
 
     setCheckboxValue('settingBumpersEnabled', config?.settings?.bumpers?.enabled !== false);
     setCheckboxValue('settingSafeRoundNavigation', !!config?.settings?.safeRoundNavigation?.enabled);
@@ -1512,7 +1671,20 @@
       'settingAutomaticSceneChanges',
       config?.settings?.automaticSceneChanges?.enabled !== false
     );
+    setCheckboxValue(
+      'settingAdvancedAutomaticSceneChanges',
+      config?.settings?.advancedAutomaticSceneChanges?.enabled === true
+    );
     setCheckboxValue('settingHostCheatsEnabled', !!config?.settings?.hostCheats?.enabled);
+    setCheckboxValue(
+      'allowUniversalMediaUploads',
+      config?.settings?.universalMedia?.allowRuntimeUploads === true
+    );
+    setCheckboxValue('discordWebhookEnabled', config?.settings?.discordWebhook?.enabled === true);
+    const discordWebhookUrlInput = document.getElementById('discordWebhookUrl');
+    if (discordWebhookUrlInput) {
+      discordWebhookUrlInput.value = config?.settings?.discordWebhook?.webhookUrl || '';
+    }
     const startSecondsInput = document.getElementById('settingStartSeconds');
     if (startSecondsInput) {
       startSecondsInput.value = config?.settings?.game?.startSeconds || 60;
@@ -1588,6 +1760,8 @@
       photoCountInput.value = config?.settings?.galerij?.photoCount || 10;
     }
     setCheckboxValue('manualAssignmentGalerij', !!config?.settings?.galerij?.manualAssignment);
+    setCheckboxValue('galerijOnlyUnfoundForReview', config?.settings?.galerij?.onlyUnfoundForReview === true);
+    setCheckboxValue('galerijShowLobbyDuringFill', config?.settings?.galerij?.showLobbyDuringFill === true);
     setCheckboxValue('manualAssignmentCollectief', !!config?.settings?.collectief?.manualAssignment);
 
     const importedPlayerMode = config?.settings?.playerMode || {};
@@ -1601,6 +1775,7 @@
     if (prefillQuestionsPerRoundInput) {
       prefillQuestionsPerRoundInput.value = String(importedPlayerMode.questionsPerRound || 1);
     }
+    setCheckboxValue('prefillShufflePlayers', importedPlayerMode.shufflePlayers === true);
 
     prefillPlayersList.innerHTML = '';
     for (let i = 0; i < 3; i += 1) {
@@ -1613,6 +1788,7 @@
     galerijList.innerHTML = '';
     collectiefList.innerHTML = '';
     finaleList.innerHTML = '';
+    universalMediaList.innerHTML = '';
 
     (config?.threeSixNine || []).forEach(addThreeSixNineItem);
     (config?.opendeur || []).forEach(addOpenDeurItem);
@@ -1620,6 +1796,7 @@
     (config?.galerij || []).forEach(addGalerijTheme);
     (config?.collectief || []).forEach(addCollectiefItem);
     (config?.finale || []).forEach(addFinaleItem);
+    (config?.media || []).forEach(addUniversalMediaItem);
 
     if (threeSixNineList.children.length === 0) addThreeSixNineItem();
     if (openDeurList.children.length === 0) addOpenDeurItem();
@@ -1640,6 +1817,7 @@
   addGalerijBtn.addEventListener('click', () => addGalerijTheme());
   addCollectiefBtn.addEventListener('click', () => addCollectiefItem());
   addFinaleBtn.addEventListener('click', () => addFinaleItem());
+  addUniversalMediaBtn.addEventListener('click', () => addUniversalMediaItem());
 
   document.getElementById('photoCountGalerij')?.addEventListener('change', syncAllGalerijThemes);
   document.getElementById('settingIntroEnabled')?.addEventListener('change', updateSettingsVisibility);
@@ -1647,20 +1825,10 @@
   document.getElementById('settingJuryEnabled')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('settingJuryType')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('settingPresenterScriptsEnabled')?.addEventListener('change', updateSettingsVisibility);
+  document.getElementById('settingAutomaticSceneChanges')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('prefillPlayersEnabled')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('prefillPlayerCount')?.addEventListener('change', updateSettingsVisibility);
-
-  downloadBuilderJsonBtn.addEventListener('click', () => {
-    try {
-      const config = buildConfig();
-      const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
-      const safeName = slugify(config.metadata.name || 'custom-game');
-      downloadBlob(blob, `${safeName}.json`);
-      setStatus('JSON gedownload.');
-    } catch (error) {
-      setStatus(`Fout bij exporteren: ${error.message}`, true);
-    }
-  });
+  document.getElementById('discordWebhookEnabled')?.addEventListener('change', updateSettingsVisibility);
 
   downloadBuilderZipBtn.addEventListener('click', async () => {
     try {
@@ -1668,11 +1836,10 @@
         throw new Error('JSZip ontbreekt.');
       }
 
-      const config = buildConfig();
       const zip = new JSZip();
-      zip.file('game-config.json', JSON.stringify(config, null, 2));
-
       const mediaFiles = withUniquePaths(collectMediaFilesForZip());
+      const config = buildConfig();
+      zip.file('game-config.json', JSON.stringify(config, null, 2));
       mediaFiles.forEach(({ file, targetPath }) => {
         zip.file(targetPath, file);
       });
@@ -1729,6 +1896,7 @@
   addCollectiefItem();
   addFinaleItem();
   wirePresenterPhotoUpload();
+  wireBrandingLogoUpload();
   for (let i = 0; i < 3; i += 1) {
     addPrefillPlayerItem(i);
   }

@@ -12,7 +12,7 @@
     <header class="builder-header">
       <div>
         <h1>Custom Game Builder</h1>
-        <p>Maak een aangepaste vragenlijst en exporteer als JSON of ZIP.</p>
+        <p>Maak een aangepaste vragenlijst en exporteer als ZIP.</p>
       </div>
       <div class="header-actions">
         <label class="import-label" for="builderImportInput">Importeer JSON of ZIP</label>
@@ -23,11 +23,18 @@
     <main class="builder-main">
       <section class="card">
         <h2>Instellingen en Spelgedrag</h2>
+        <div class="settings-layout">
 
-        <div class="settings-group">
+        <details class="settings-category" open>
+          <summary>
+            <span>Game-identiteit en spelverloop</span>
+            <span class="settings-category-hint">Naam, huisstijl en algemene spelregels</span>
+          </summary>
+          <div class="settings-category-content">
+        <div class="settings-group settings-metadata">
           <div class="block-header">
-            <h4>Metadata</h4>
-            <p class="block-description">Naam en optionele informatie voor de export.</p>
+            <h4>Naam en branding</h4>
+            <p class="block-description">Gamegegevens, titelteksten en logo voor de export.</p>
           </div>
           <div class="grid two">
             <label>Naam van de game
@@ -39,26 +46,39 @@
             <label>Maker / auteur
               <input id="metaAuthor" type="text" placeholder="Optioneel" />
             </label>
+            <label>Titeltekst vóór het logo
+              <input id="brandingPrefix" type="text" value="de slimste mens" />
+            </label>
+            <label>Titeltekst na het logo
+              <input id="brandingSuffix" type="text" value="van twitch" />
+            </label>
+            <div class="full">
+              <div class="media-row">
+                <label for="brandingLogoPath">Titel-logo pad
+                  <input id="brandingLogoPath" type="text" placeholder="media/branding/logo.png" />
+                </label>
+                <input
+                  id="brandingLogoUpload"
+                  type="file"
+                  accept="image/*"
+                  data-path-input-id="brandingLogoPath"
+                  title="Kies een afbeelding voor het titel-logo"
+                />
+              </div>
+              <p class="helper">Upload een afbeelding of vul een pad in. Het logo wordt gebruikt in de titelbalken van deze custom game.</p>
+            </div>
           </div>
         </div>
 
-        <hr class="section-divider" />
-
-        <div class="settings-group">
+        <div class="settings-group settings-base">
           <div class="block-header">
-            <h4>Basis</h4>
-            <p class="block-description">Branding en algemene spelinstellingen.</p>
+            <h4>Spelverloop</h4>
+            <p class="block-description">Starttijd, rondevolgorde en hostbediening.</p>
           </div>
           <div class="grid two">
-            <label>Title prefix (voor logo)
-              <input id="brandingPrefix" type="text" value="de slimste mens" />
-            </label>
-            <label>Title suffix (na logo)
-              <input id="brandingSuffix" type="text" value="van twitch" />
-            </label>
             <label>Aantal startseconden per kandidaat
               <input id="settingStartSeconds" type="number" min="10" value="60" />
-            </label><br></br>
+            </label>
             <label class="checkbox-label-align">
               <input id="settingSafeRoundNavigation" type="checkbox" /> Veilige rondeknoppen (volgende ronde kan pas gestart worden aan het eind van de vorige ronde)
             </label>
@@ -68,15 +88,28 @@
             <label class="checkbox-label-align">
               <input id="settingAutomaticSceneChanges" type="checkbox" checked /> Automatische scènewissels standaard inschakelen
             </label>
+            <div id="advancedAutomaticSceneChangesOptions" style="display:none;">
+              <label class="checkbox-label-align">
+                <input id="settingAdvancedAutomaticSceneChanges" type="checkbox" /> Geavanceerd perspectief (met jury en presentator)
+              </label>
+              <p class="helper">Alleen beschikbaar als automatische scènewissels, presentator en jury zijn ingeschakeld.</p>
+            </div>
             <label class="checkbox-label-align">
               <input id="settingHostCheatsEnabled" type="checkbox" /> Uitgebreide hostmodus inschakelen
             </label>
           </div>
         </div>
 
-        <hr class="section-divider" />
+          </div>
+        </details>
 
-        <div class="settings-group">
+        <details class="settings-category" open>
+          <summary>
+            <span>Rondes en spelregels</span>
+            <span class="settings-category-hint">Vraagvolgorde, aantallen en rondegedrag</span>
+          </summary>
+          <div class="settings-category-content">
+        <div class="settings-group settings-shuffle">
           <div class="block-header">
             <h4>Vragen husselen</h4>
             <p class="block-description">Geen vinkje = vaste vragenvolgorde (op volgorde van vraagnummer), vinkje = vragen worden gehusseld.</p>
@@ -89,41 +122,68 @@
             <label><input id="shuffleCollectief" type="checkbox" checked /> Collectief Geheugen</label>
             <label><input id="shuffleFinale" type="checkbox" checked /> Finale</label>
           </div>
-                  <hr class="section-divider" />
+        </div>
 
-                  <div class="settings-group">
+        <div class="settings-group settings-round">
           <div class="block-header">
             <h4>Ronde-instellingen</h4>
           </div>
-          <div class="grid three spaced-grid">
-            <label>Aantal vragen bij 3-6-9
-              <input id="maxQuestions369" type="number" min="1" value="12" />
-            </label>
-            <label>Aantal foto's per galerij
-              <input id="photoCountGalerij" type="number" min="1" value="10" />
-            </label><br>
-            <label class="checkbox-label-align">
-              <input id="manualAssignmentGalerij" type="checkbox" /> Handmatig galerij-thema toewijzen aan kandidaat
-            </label>
-            <label class="checkbox-label-align">
-              <input id="manualAssignmentCollectief" type="checkbox" /> Handmatig Collectief Geheugen-fragment toewijzen aan kandidaat
-            </label><br>
-            <label class="checkbox-label-align">
-              <input id="animateOpenDeurQuestionerSelection" type="checkbox" checked />
-              Animatie bij kiezen in Open Deur (keuze direct beschikbaar)
-            </label>
-            <label>Collectief Geheugen einde-gedrag
-              <select id="settingCollectiefEndOption">
-                <option value="lowestOut" selected>Kandidaat met laagste score valt af, overige kandidaten gaan naar finale</option>
-                <option value="highestWinner">Kandidaat met hoogste score Slimste van de Dag, overige kandidaten naar finale</option>
-              </select>
-            </label>
+          <div class="round-settings-list">
+            <fieldset class="round-settings-group">
+              <legend>3-6-9</legend>
+              <label>Aantal vragen
+                <input id="maxQuestions369" type="number" min="1" value="12" />
+              </label>
+            </fieldset>
+            <fieldset class="round-settings-group">
+              <legend>Open Deur</legend>
+              <label class="checkbox-label-align">
+                <input id="animateOpenDeurQuestionerSelection" type="checkbox" checked />
+                Animatie bij kiezen
+              </label>
+            </fieldset>
+            <fieldset class="round-settings-group">
+              <legend>Galerij</legend>
+              <label>Aantal foto's
+                <input id="photoCountGalerij" type="number" min="1" value="10" />
+              </label>
+              <label class="checkbox-label-align">
+                <input id="manualAssignmentGalerij" type="checkbox" /> Handmatig thema toewijzen aan kandidaat
+              </label>
+              <label class="checkbox-label-align">
+                <input id="galerijOnlyUnfoundForReview" type="checkbox" />
+                Alleen foto's van niet-gevonden antwoorden nabespreken
+              </label>
+              <label class="checkbox-label-align">
+                <input id="galerijShowLobbyDuringFill" type="checkbox" />
+                Toon lobby in plaats van antwoordenlijst tijdens aanvullen
+              </label>
+            </fieldset>
+            <fieldset class="round-settings-group">
+              <legend>Collectief Geheugen</legend>
+              <label class="checkbox-label-align">
+                <input id="manualAssignmentCollectief" type="checkbox" /> Handmatig fragment toewijzen aan kandidaat
+              </label>
+              <label>Einde-gedrag
+                <select id="settingCollectiefEndOption">
+                  <option value="lowestOut" selected>Kandidaat met laagste score valt af, overige kandidaten gaan naar finale</option>
+                  <option value="highestWinner">Kandidaat met hoogste score Slimste van de Dag, overige kandidaten naar finale</option>
+                </select>
+              </label>
+            </fieldset>
           </div>
         </div>
 
-        <hr class="section-divider" />
+          </div>
+        </details>
 
-        <div class="settings-group">
+        <details class="settings-category">
+          <summary>
+            <span>Presentatie</span>
+            <span class="settings-category-hint">Intro, presentator, jury, scripts en afbeeldingen</span>
+          </summary>
+          <div class="settings-category-content">
+        <div class="settings-group settings-presentation">
           <div class="block-header">
             <h4>Presentatie</h4>
             <p class="block-description">Intro, outro en presentator-specifieke instellingen.</p>
@@ -194,7 +254,7 @@
           </div>
           <div class="list" style="margin-top:10px;">
             <div id="presenterPhotoOptions" class="item">
-              <div class="item-title"><strong>Presentatorfoto (optioneel)</strong></div>
+              <div class="item-title"><strong>Presentatorfoto</strong></div>
               <div class="media-row">
                 <label>Presentator foto pad
                   <input id="settingPresenterPhotoPath" type="text" placeholder="media/presenter/foto" />
@@ -212,11 +272,16 @@
           </div>
         </div>
 
-        
+          </div>
+        </details>
 
-        <hr class="section-divider" />
-
-        <div class="settings-group">
+        <details class="settings-category">
+          <summary>
+            <span>Spelers vooraf invullen</span>
+            <span class="settings-category-hint">Optioneel startprofiel voor spelers</span>
+          </summary>
+          <div class="settings-category-content">
+        <div class="settings-group settings-players">
           <div class="block-header">
             <h4>Vooraf invullen spelers</h4>
             <p class="block-description">Wanneer je spelerinfo automatisch wilt laten invullen.</p>
@@ -239,9 +304,56 @@
                   </select>
                 </label>
               </div>
+              <label><input id="prefillShufflePlayers" type="checkbox" /> Kandidaten bij de start husselen</label>
               <div id="prefillPlayersList" class="list"></div>
             </div>
           </div>
+        </div>
+
+          </div>
+        </details>
+
+        <details class="settings-category">
+          <summary>
+            <span>Integraties en media</span>
+            <span class="settings-category-hint">Discord en universele media tijdens het spel</span>
+          </summary>
+          <div class="settings-category-content">
+        <div class="settings-group settings-discord">
+          <div class="block-header">
+            <h4>Discord webhookmodus</h4>
+            <p class="block-description">Log ronde-starten, beurten en vragen in een Discord-kanaal. Vragen uit Galerij en Collectief Geheugen worden niet verstuurd.</p>
+          </div>
+          <label class="checkbox-label-align">
+            <input id="discordWebhookEnabled" type="checkbox" />
+            Spelverloop naar Discord sturen
+          </label>
+          <div id="discordWebhookOptions" style="display:none;">
+            <label>Discord webhook-URL
+              <input id="discordWebhookUrl" type="url" placeholder="https://discord.com/api/webhooks/..." />
+            </label>
+            <p class="helper">Een webhook-URL geeft toegang tot het kanaal. Deel de geëxporteerde vragenlijst daarom niet zomaar.</p>
+          </div>
+        </div>
+
+        <div class="settings-group settings-media">
+          <div class="block-header">
+            <h4>Universele media</h4>
+            <p class="block-description">Deze media kun je tijdens het spel vanuit het hostscherm oproepen. Afbeeldingen worden altijd fullscreen getoond.</p>
+          </div>
+          <label class="checkbox-label-align">
+            <input id="allowUniversalMediaUploads" type="checkbox" />
+            Media uploaden tijdens het spel toestaan
+          </label>
+          <p class="helper">Alleen beschikbaar bij aangepaste vragenlijsten. Uploads tijdens het spel zijn alleen voor die speelsessie.</p>
+          <div class="card-header">
+            <strong>Vooraf geüploade media</strong>
+            <button class="secondary" id="addUniversalMediaBtn" type="button">+ Media</button>
+          </div>
+          <div id="universalMediaList" class="list"></div>
+        </div>
+          </div>
+        </details>
         </div>
       </section>
 
@@ -276,7 +388,7 @@
       <section class="card">
         <div class="card-header">
           <h2>Galerij</h2>
-          <p class="block-description">De ronde Puzzel bestaat uit drie galerijen, één voor elke kandidaat, die standaard uit 10 afbeeldingen bestaat. De afbeeldingen hebben één gedeeld thema.</p>
+          <p class="block-description">De ronde Galerij bestaat uit drie galerijen, één voor elke kandidaat, die standaard uit 10 afbeeldingen bestaat. De afbeeldingen hebben één gedeeld thema.</p>
           <button class="secondary" id="addGalerijBtn" type="button">+ Thema</button>
         </div>
         <div id="galerijList" class="list"></div>
@@ -285,7 +397,7 @@
       <section class="card">
         <div class="card-header">
           <h2>Collectief Geheugen</h2>
-          <p class="block-description">De ronde Puzzel bestaat uit drie video's, één voor elke kandidaat. De vraag is telkens "Wat weet je over deze video?", waarop vijf antwoorden zijn.</p>
+          <p class="block-description">De ronde Collectief Geheugen bestaat uit drie video's, één voor elke kandidaat. De vraag is telkens "Wat weet je over deze video?", waarop vijf antwoorden zijn.</p>
           <button class="secondary" id="addCollectiefBtn" type="button">+ Fragment</button>
         </div>
         <div id="collectiefList" class="list"></div>
@@ -303,8 +415,7 @@
     <footer class="builder-footer">
       <div id="builderStatus">Klaar om te exporteren.</div>
       <div class="footer-actions">
-        <button id="downloadBuilderJsonBtn" type="button">Download JSON</button>
-        <button id="downloadBuilderZipBtn" type="button">Download ZIP (met media)</button>
+        <button id="downloadBuilderZipBtn" type="button">Download ZIP</button>
       </div>
     </footer>
   </div>

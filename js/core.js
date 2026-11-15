@@ -128,8 +128,208 @@ window.addEventListener('DOMContentLoaded', function() {
 
 let streamerBotWS = null; 
 const desktopBridge = typeof window !== 'undefined' ? window.slimstemensDesktopBridge : null;
+let discordWebhookQueue = Promise.resolve();
+let lastDiscordRoundKey = null;
+let lastDiscordTurnSignature = null;
+let lastDiscordQuestionToken = null;
+let lastDiscordGalleryToken = null;
+let lastDiscordCollectiefFragmentToken = null;
 
 const WS_ADDRESS = 'ws://127.0.0.1:8081/';
+
+function getDiscordWebhookSettings() {
+  const settings = gameConfig?.settings?.discordWebhook;
+  return settings?.enabled === true && typeof settings.webhookUrl === 'string'
+    ? settings
+    : null;
+}
+
+function sendDiscordWebhookMessage(content) {
+  const settings = getDiscordWebhookSettings();
+  const message = String(content || '').trim();
+  if (!settings || !message) return;
+
+  const payload = {
+    content: message.length > 2000 ? `${message.slice(0, 1997)}...` : message,
+    allowed_mentions: { parse: [] }
+  };
+  const webhookUrl = settings.webhookUrl;
+
+  discordWebhookQueue = discordWebhookQueue
+    .then(async () => {
+      const response = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) {
+        throw new Error(`Discord antwoordde met HTTP ${response.status}.`);
+      }
+    })
+    .catch(error => {
+      console.error('Discord-webhookbericht kon niet worden verstuurd:', error.message);
+    });
+}
+
+function getDiscordCurrentQuestion(roundKey) {
+  if (roundKey === 'threeSixNine') {
+    const question = perRoundState.currentQuestion;
+    if (!question) return null;
+
+    let text = question.text || question.question || '';
+    if (question.type === 'multiple-choice' && question.options && typeof question.options === 'object') {
+      const optionLines = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+        .filter(key => question.options[key] !== undefined && question.options[key] !== null && String(question.options[key]).trim())
+        .map(key => `- **${key}:** ${question.options[key]}`);
+      if (optionLines.length > 0) {
+        text += `\n${optionLines.join('\n')}`;
+      }
+    }
+
+    return { token: `threeSixNine:${currentQuestionIndex}`, number: currentQuestionIndex, text };
+  }
+
+  if (roundKey === 'opendeur') {
+    const question = perRoundState.currentQuestion;
+    if (!question) return null;
+    const number = (perRoundState.questions || []).indexOf(question) + 1;
+    return {
+      token: `opendeur:${number}`,
+      number,
+      questioner: question.from || `Vragensteller ${number}`,
+      text: question.question || question.text
+    };
+  }
+
+  if (roundKey === 'puzzel') {
+    const question = perRoundState.currentPuzzel;
+    if (!question?.played) return null;
+    const number = (perRoundState.currentPuzzelIndex || 0) + 1;
+    const words = (question.currentWords || []).map(word => (
+      word && typeof word === 'object'
+        ? word.alt || word.label || word.name || 'afbeelding'
+        : String(word)
+    ));
+    const rows = [];
+    for (let index = 0; index < words.length; index += 3) {
+      rows.push(words.slice(index, index + 3).join(' • '));
+    }
+    return { token: `puzzel:${number}`, number, text: `### Puzzel:\n${rows.join('\n')}` };
+  }
+
+  if (roundKey === 'finale') {
+    const finale = perRoundState.finale;
+    const question = finale?.currentQuestion;
+    if (!question || finale.currentQuestionIndex < 0) return null;
+    const number = finale.currentQuestionIndex + 1;
+    return { token: `finale:${number}`, number, text: question.question };
+  }
+
+  return null;
+}
+
+function getDiscordActivePlayerName(data) {
+  const updatePlayers = Array.isArray(data?.players) ? data.players : players;
+  const activeIndex = Number.isInteger(data?.activeIndex)
+    ? data.activeIndex
+    : Number.isInteger(data?.active)
+      ? data.active
+      : activePlayerIndex;
+  const activePlayer = updatePlayers.find(player => player.index === activeIndex) ||
+    players.find(player => player.index === activeIndex) ||
+    updatePlayers[activeIndex] ||
+    updatePlayers.find(player => player.isActive);
+  return activePlayer?.name || data?.activePlayer || '';
+}
+
+function startDiscordRoundLogging(roundKey) {
+  lastDiscordRoundKey = roundKey;
+  lastDiscordTurnSignature = null;
+  lastDiscordQuestionToken = null;
+  lastDiscordGalleryToken = null;
+  lastDiscordCollectiefFragmentToken = null;
+  if (!roundRunning || !getDiscordWebhookSettings()) return;
+
+  const roundName = niceRoundName(roundKey);
+  let message = `# Ronde gestart: ${roundName}`;
+  if (roundKey === 'finale') {
+    const finalistNames = players.map(player => player.name).filter(Boolean);
+    if (finalistNames.length) {
+      message += `\n## Finalisten\n${finalistNames.join(' en ')}`;
+    }
+  } else if (roundKey === 'opendeur') {
+    const questioners = (perRoundState.questions || [])
+      .map((question, index) => String(question.from || `Vragensteller ${index + 1}`).trim())
+      .filter(Boolean);
+    if (questioners.length) {
+      message += `\n## Vragenstellers\n${questioners.map(name => `- ${name}`).join('\n')}`;
+    }
+  }
+  sendDiscordWebhookMessage(message);
+
+  const activePlayerName = getDiscordActivePlayerName({ activeIndex: activePlayerIndex, players });
+  if (activePlayerName) {
+    const activePlayer = players.find(player => player.name === activePlayerName);
+    lastDiscordTurnSignature = `${roundKey}:${activePlayer?.index ?? activePlayerName}`;
+    sendDiscordWebhookMessage(`## Beurt: ${activePlayerName}`);
+  }
+}
+
+function notifyDiscordWebhookForGameUpdate(data) {
+  if (
+    !getDiscordWebhookSettings() ||
+    !roundRunning ||
+    !perRoundState?.round ||
+    perRoundState.round !== lastDiscordRoundKey
+  ) return;
+  const roundKey = perRoundState.round;
+  const activePlayerName = getDiscordActivePlayerName(data);
+  if (activePlayerName) {
+    const activePlayer = players.find(player => player.name === activePlayerName);
+    const signature = `${roundKey}:${activePlayer?.index ?? activePlayerName}`;
+    if (signature !== lastDiscordTurnSignature) {
+      lastDiscordTurnSignature = signature;
+      sendDiscordWebhookMessage(`## Beurt: ${activePlayerName}`);
+    }
+  }
+
+  if (roundKey === 'galerij') {
+    if (data?.scene === 'scene-round-galerij-main' && data.imageIndex === 0) {
+      const galleryToken = `${data.activeIndex ?? activePlayerIndex}:${galerijStarterTurn}`;
+      if (galleryToken !== lastDiscordGalleryToken) {
+        lastDiscordGalleryToken = galleryToken;
+        sendDiscordWebhookMessage('## Galerij gestart');
+      }
+    }
+    return;
+  }
+
+  if (roundKey === 'collectief') {
+    if (data?.scene === 'scene-round-collectief-video') {
+      const fragmentNumber = Number(data.currentQuestionIndex);
+      if (Number.isInteger(fragmentNumber) && fragmentNumber > 0) {
+        const fragmentToken = `collectief:${fragmentNumber}`;
+        if (fragmentToken !== lastDiscordCollectiefFragmentToken) {
+          lastDiscordCollectiefFragmentToken = fragmentToken;
+          sendDiscordWebhookMessage(`## Collectief Geheugen - Fragment ${fragmentNumber} gestart`);
+        }
+      }
+    }
+    return;
+  }
+
+  const question = getDiscordCurrentQuestion(roundKey);
+  if (!question || !question.text || question.token === lastDiscordQuestionToken) return;
+
+  lastDiscordQuestionToken = question.token;
+  const turnText = activePlayerName ? `\n### Beurt: ${activePlayerName}` : '';
+  const questionTitle = roundKey === 'opendeur'
+    ? `${niceRoundName(roundKey)} - Vraag van ${question.questioner}`
+    : `${niceRoundName(roundKey)} - vraag ${question.number}`;
+  sendDiscordWebhookMessage(
+    `## ${questionTitle}${turnText}\n${question.text}`
+  );
+}
 
 function completeRoundBumper(bumperId) {
   if (!pendingRoundBumper || pendingRoundBumper.id !== bumperId) return;
@@ -151,6 +351,11 @@ function handleQuizTransportMessage(message) {
 
   if (data?.type === 'bumper_covered' && typeof data.bumperId === 'string') {
     completeRoundBumper(data.bumperId);
+    return;
+  }
+
+  if (data?.type === 'universal_media_ended' && typeof data.mediaId === 'string') {
+    window.handleUniversalMediaEnded?.(data.mediaId);
   }
 }
 
@@ -235,6 +440,8 @@ function sendDisplayUpdate(data) {
     ...(dismissScoreboard ? { dismissScoreboard: true } : {}),
     branding: data?.branding || branding
   };
+
+  notifyDiscordWebhookForGameUpdate(payload);
 
   if (streamerBotWS && streamerBotWS.readyState === WebSocket.OPEN) {
     streamerBotWS.send(JSON.stringify(payload));
@@ -1289,10 +1496,6 @@ function startRound(roundKey) {
     return;
   }
 
-  if (typeof window.resetPerspectiveMenuSelection === 'function') {
-    window.resetPerspectiveMenuSelection();
-  }
-
   const roundControls = document.getElementById('roundControls');
   if (roundControls) {
     roundControls.innerHTML = '';
@@ -1307,13 +1510,21 @@ function startRound(roundKey) {
 }
 
 function startRoundAfterBumper(roundKey, bumperId) {
+  const preserveQuestionQuarter = !bumpersEnabled;
+  if (typeof window.resetPerspectiveMenuSelection === 'function') {
+    window.resetPerspectiveMenuSelection({ preserveQuestionQuarter });
+  }
+
   roundRunning = true;
   perRoundState = { round: roundKey, roundComplete: false };
+  lastDiscordRoundKey = null;
+  lastDiscordTurnSignature = null;
+  lastDiscordQuestionToken = null;
   currentQuestionIndex = 0;
   activePlayerIndex = 0;
   currentRoundEl.textContent = niceRoundName(roundKey);
   if (typeof window.updatePerspectiveMenu === 'function') {
-    window.updatePerspectiveMenu();
+    window.updatePerspectiveMenu({ preserveQuestionQuarter });
   }
   currentQuestionEl.innerHTML = '<em>Ronde gestart — druk op Volgende vraag om te beginnen.</em>';
   hidePresenterScript();
@@ -1339,6 +1550,7 @@ function startRoundAfterBumper(roundKey, bumperId) {
   renderPlayers();
   updateRoundNavigationButtons();
   
+  startDiscordRoundLogging(roundKey);
   
   sendDisplayUpdate({
       type: 'round_start',
@@ -1462,6 +1674,9 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
   if (typeof setPlayerModeSettings === 'function') {
     setPlayerModeSettings(playerCountSelect, questionsPerRound);
   }
+  const shuffleCustomGamePlayers =
+    typeof getPlayerModeSettings === 'function' &&
+    getPlayerModeSettings().shufflePlayers === true;
   
   // Update rounds sequence op basis van player count
   updateRoundsSequence();
@@ -1495,6 +1710,14 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
 
     return { name, seconds: startSeconds, index: i, position: i, photoUrl };
   }));
+
+  if (shuffleCustomGamePlayers) {
+    players = shuffleArrayShared(players).map((player, index) => ({
+      ...player,
+      index,
+      position: index
+    }));
+  }
 
   // Sla originele volgorde op voor later herstellen in finale
   originalPlayersOrder = JSON.parse(JSON.stringify(players));
@@ -2018,8 +2241,12 @@ function handleRoundHotkey(key) {
       }
 
       const hasNextGalerijStarter = Array.isArray(galerijStarterOrder) && (galerijStarterTurn + 1) < galerijStarterOrder.length;
-      if ((galleryPhase === 'slideshow' || galleryPhase === 'done') && hasNextGalerijStarter && typeof startNextGalerijStarter === 'function') {
+      if ((galleryPhase === 'slideshow' || galleryPhase === 'done' || galleryPhase === 'all-found') && hasNextGalerijStarter && typeof startNextGalerijStarter === 'function') {
         startNextGalerijStarter();
+        return true;
+      }
+      if (galleryPhase === 'all-found' && !hasNextGalerijStarter && typeof endGalerijRound === 'function') {
+        endGalerijRound();
         return true;
       }
     }

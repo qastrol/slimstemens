@@ -31,6 +31,14 @@ function sendPuzzelDisplayUpdate(scene, extraData = {}) {
     showScoreboard: false,
     ...extraData
   };
+  if (
+    window.advancedAutomaticSceneChangesEnabled === true &&
+    window.automaticSceneChangesEnabled === true
+  ) {
+    payload.advancedPerspectiveCycleActive = true;
+    payload.questionQuarterPerspective =
+      window.getAdvancedQuestionQuarterPerspective?.(!perRoundState.timerRunning) || null;
+  }
 
   if (typeof sendRoundDisplayUpdate === 'function') {
     const { type, key, scene: payloadScene, activeIndex, players: playersData, ...rest } = payload;
@@ -303,6 +311,7 @@ function stopPuzzelTimerAndSound() {
     stopThinkingCountdownTimer(true);
   }
   perRoundState.timerRunning = false;
+  window.stopAdvancedPerspectiveCycle?.(true);
 
   document.getElementById('startTimerBtn').disabled = false;
   document.getElementById('puzzelPassBtn').disabled = true;
@@ -334,7 +343,7 @@ function startPuzzelTimer() {
     return;
   }
 
-  startThinkingCountdownTimer({
+  const timerStarted = startThinkingCountdownTimer({
     getActivePlayer: () => players[activePlayerIndex],
     onStartMessage: `Tijd gestart voor ${players[activePlayerIndex].name}`,
     onTick: () => {
@@ -349,7 +358,14 @@ function startPuzzelTimer() {
     }
   });
 
+  if (!timerStarted) return;
   perRoundState.timerRunning = true;
+  if (
+    window.advancedAutomaticSceneChangesEnabled === true &&
+    window.automaticSceneChangesEnabled === true
+  ) {
+    window.startAdvancedPerspectiveCycle?.();
+  }
   sendPuzzelDisplayUpdate('scene-round-puzzel-active');
   
   
@@ -604,6 +620,7 @@ function determineNextPuzzleStarter() {
 function showPuzzelSolution(puzzel) {
   if (typeof stopThinkingCountdownTimer === 'function') stopThinkingCountdownTimer(false);
   perRoundState.timerRunning = false;
+  window.stopAdvancedPerspectiveCycle?.(true);
 
   flash(`Oplossing van Puzzel ${perRoundState.currentPuzzelIndex + 1} wordt getoond.`);
   document.getElementById('roundControls').innerHTML = '';

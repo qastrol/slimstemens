@@ -357,20 +357,19 @@ updateAnswerButton(answerIndex);
     
     flash(`Antwoord "${answerText}" goed! +${points} seconden gewonnen door ${currentPlayer.name}.`, 'right');
 
-    
-    sendCollectiefDisplayUpdate('update', 'scene-round-collectief-main');
-
-    
     if (currentQuestion.foundAnswers.length === currentQuestion.answers.length) {
         
         stopLoopTimer(); 
+        sendCollectiefDisplayUpdate('update', 'scene-round-collectief-main');
         flash(`Alle antwoorden gevonden. ${currentPlayer.name} was de laatste vinder.`, 'success');
         if (perRoundState.collectief.currentQuestionIndex + 1 >= perRoundState.collectief.questions.length) {
             endCollectiefRound();
         } else {
             renderCollectiefHostUI('answered');
         }
-    } 
+    } else {
+        sendCollectiefDisplayUpdate('update', 'scene-round-collectief-main');
+    }
     
 }
 
@@ -785,6 +784,46 @@ function sendCollectiefDisplayUpdate(action, scene) {
         allAnswersFound: hasCurrentQuestion ? currentQuestion.foundAnswers.length === currentQuestion.answers.length : false,
         allPlayersAnswered: hasCurrentQuestion ? currentQuestion.playersWhoAnswered.length === players.length : false
     };
+    if (
+        window.advancedAutomaticSceneChangesEnabled === true &&
+        window.automaticSceneChangesEnabled === true
+    ) {
+        const presenterPerspective = window.getAdvancedQuestionQuarterPerspective?.(true);
+        const showPresenterInInfo = scene === 'scene-round-collectief-pre';
+        const presenterInAnswers = presenterPerspective
+            ? {
+                ...presenterPerspective,
+                zone: 'answers'
+            }
+            : null;
+        extraData.questionQuarterPerspective = showPresenterInInfo
+            ? { ...presenterPerspective, zone: 'info' }
+            : null;
+        if (scene === 'scene-round-collectief-video') {
+            extraData.afterVideoQuestionQuarterPerspective = presenterInAnswers;
+        }
+    }
+    if (window.automaticSceneChangesEnabled === true) {
+        const questionFinished = hasCurrentQuestion &&
+            (extraData.allAnswersFound || extraData.allPlayersAnswered);
+        const activePlayer = players[activePlayerIndex];
+        const activePlayerPerspective = !questionFinished && activePlayer
+            ? {
+                type: 'player',
+                playerIndex: activePlayer.index,
+                zone: 'info'
+            }
+            : null;
+
+        if (scene === 'scene-round-collectief-main') {
+            extraData.questionQuarterPerspective = activePlayerPerspective;
+        } else if (
+            scene === 'scene-round-collectief-video' &&
+            window.advancedAutomaticSceneChangesEnabled !== true
+        ) {
+            extraData.afterVideoQuestionQuarterPerspective = activePlayerPerspective;
+        }
+    }
 
     if (scene === 'scene-round-collectief-video' && hasCurrentQuestion && currentQuestion.video) {
         extraData.videoSrc = currentQuestion.video;

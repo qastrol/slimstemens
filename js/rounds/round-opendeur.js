@@ -44,8 +44,31 @@ function cancelOpenDeurForcedPerspectiveChange() {
 
 window.cancelOpenDeurForcedPerspectiveChange = cancelOpenDeurForcedPerspectiveChange;
 
+function showOpenDeurAdvancedPresenterPerspective() {
+  if (
+    window.advancedAutomaticSceneChangesEnabled !== true ||
+    window.automaticSceneChangesEnabled !== true ||
+    typeof window.applyOpenDeurAdvancedPerspective !== 'function'
+  ) {
+    return false;
+  }
+
+  cancelOpenDeurForcedPerspectiveChange();
+  return window.applyOpenDeurAdvancedPerspective({ type: 'presenter' });
+}
+
 function scheduleOpenDeurForcedPerspective(mode, playerIndex = null, delay = 0) {
   cancelOpenDeurForcedPerspectiveChange();
+  if (
+    window.advancedAutomaticSceneChangesEnabled === true &&
+    window.automaticSceneChangesEnabled === true
+  ) {
+    window.applyOpenDeurForcedPerspective?.(mode, playerIndex, delay);
+    showOpenDeurAdvancedPresenterPerspective();
+    return;
+  }
+  if (showOpenDeurAdvancedPresenterPerspective()) return;
+
   const request = openDeurForcedPerspectiveRequest;
   const question = perRoundState.currentQuestion;
 
@@ -71,6 +94,7 @@ function setupOpenDeurRound() {
   }
 
   // Stop klok als deze loopt (exclusief voor 3-6-9)
+  window.stopOpenDeurAdvancedPerspectiveCycle?.();
   cancelOpenDeurForcedPerspectiveChange();
   if (typeof klok369_stopLoop === 'function') {
     klok369_stopLoop();
@@ -273,6 +297,7 @@ function startOpenDeurQuestion(index) {
 
   
   sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag');
+  showOpenDeurAdvancedPresenterPerspective();
 }
 
 
@@ -314,11 +339,17 @@ function startOpenDeurTimer(){
     return;
   }
 
-  if (typeof window.applyAutomaticScenePerspective === 'function') {
+  const useAdvancedPerspectives =
+    window.advancedAutomaticSceneChangesEnabled === true &&
+    window.automaticSceneChangesEnabled === true &&
+    typeof window.startOpenDeurAdvancedPerspectiveCycle === 'function';
+  if (useAdvancedPerspectives) {
+    cancelOpenDeurForcedPerspectiveChange();
+  } else if (typeof window.applyAutomaticScenePerspective === 'function') {
     window.applyAutomaticScenePerspective('player', activePlayerIndex, 0);
   }
 
-  startThinkingCountdownTimer({
+  const timerStarted = startThinkingCountdownTimer({
     getActivePlayer: () => players[activePlayerIndex],
     onStartMessage: `Tijd gestart voor ${players[activePlayerIndex].name}`,
     onTick: () => {
@@ -332,6 +363,9 @@ function startOpenDeurTimer(){
     }
   });
 
+  if (timerStarted && useAdvancedPerspectives) {
+    window.startOpenDeurAdvancedPerspectiveCycle();
+  }
   sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag');
 }
 
@@ -349,19 +383,16 @@ function markOpenDeurAnswer(ansIndex){
   playSFX('SFX/goed.mp3');
   renderPlayers();
 
-  
-  sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag');
-
-  
   if(q.answered.every(a => a)){
     if (typeof stopThinkingCountdownTimer === 'function') stopThinkingCountdownTimer(false);
+    window.stopOpenDeurAdvancedPerspectiveCycle?.(true);
     flash(`Vraag "${q.from}" volledig opgelost!`);
     // playSFX('SFX/goed.mp3');
 
     
-    sendOpenDeurDisplayUpdate('vraag_voltooid', 'scene-round-opendeur-vraag', q);
+    sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag', q, true);
 
-    
+
     
     showReturnToQuestionerButton();
 
@@ -369,8 +400,12 @@ function markOpenDeurAnswer(ansIndex){
     perRoundState.openDeurAwaitingReturn = true;
     perRoundState.currentQuestion = null;
     scheduleOpenDeurForcedPerspective('miniLobby');
+    showOpenDeurAdvancedPresenterPerspective();
+    sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag', q, true);
     return;
   }
+
+  sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag');
 }
 
 
@@ -459,6 +494,7 @@ function passOpenDeur(){
   }
   const q = perRoundState.currentQuestion;
   if(!q) return;
+  window.stopOpenDeurAdvancedPerspectiveCycle?.(true);
 
   flash(`${players[activePlayerIndex].name} heeft gepast`);
 
@@ -466,7 +502,6 @@ function passOpenDeur(){
   if(!q.passedPlayers.includes(activePlayerIndex)){
     q.passedPlayers.push(activePlayerIndex);
   }
-  sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag');
 
   
   perRoundState.currentAnswerPlayers = perRoundState.currentAnswerPlayers
@@ -481,7 +516,6 @@ function passOpenDeur(){
     flash(`${players[activePlayerIndex].name} mag antwoorden of passen...`);
     
     
-    sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag');
     scheduleOpenDeurForcedPerspective('player', activePlayerIndex);
   } else {
     
@@ -489,14 +523,15 @@ function passOpenDeur(){
     perRoundState.allPlayersHavePassed = true;
     flash('Alle kandidaten hebben gepast - alle antwoorden worden zichtbaar.');
     perRoundState.openDeurAwaitingReturn = true;
-    sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag', q);
     showReturnToQuestionerButton();
     perRoundState.currentQuestion = null;
     scheduleOpenDeurForcedPerspective('miniLobby');
   }
+  showOpenDeurAdvancedPresenterPerspective();
+  sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vraag', q);
 }
 
-function sendOpenDeurDisplayUpdate(type, scene, questionOverride) {
+function sendOpenDeurDisplayUpdate(type, scene, questionOverride, questionCompleted = false) {
     const data = {
         type: type,
         name: 'Open Deur',
@@ -511,6 +546,14 @@ function sendOpenDeurDisplayUpdate(type, scene, questionOverride) {
             isActive: p.index === activePlayerIndex
         }))
     };
+    if (
+      window.advancedAutomaticSceneChangesEnabled === true &&
+      window.automaticSceneChangesEnabled === true
+    ) {
+      data.advancedPerspectiveCycleActive = true;
+      data.questionQuarterPerspective =
+        window.getAdvancedQuestionQuarterPerspective?.(!thinkingTimerInterval) || null;
+    }
 
     if (scene === 'scene-round-opendeur-lobby') {
         data.statusText = 'Wacht op de host om de ronde te starten.';
@@ -583,7 +626,7 @@ if (scene === 'scene-round-opendeur-vragensteller') {
     }
 
     
-    if (type === 'vraag_voltooid') {
+    if (questionCompleted) {
         data.questionCompleted = true;
     }
 
@@ -602,6 +645,7 @@ if (scene === 'scene-round-opendeur-vragensteller') {
     }
 }
 function returnToOpenDeurQuestioners() {
+    window.stopOpenDeurAdvancedPerspectiveCycle?.();
     cancelOpenDeurForcedPerspectiveChange();
     flash('Terug naar vragensteller-keuze');
 
@@ -629,10 +673,14 @@ function returnToOpenDeurQuestioners() {
     renderOpenDeurChoices();
     resetRoundControls();
 
-    if (typeof window.applyOpenDeurForcedPerspective === 'function') {
+    sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vragensteller');
+    if (window.advancedAutomaticSceneChangesEnabled === true &&
+        window.automaticSceneChangesEnabled === true) {
+      window.applyOpenDeurForcedPerspective?.('miniLobby', null, 0);
+      showOpenDeurAdvancedPresenterPerspective();
+    } else if (typeof window.applyOpenDeurForcedPerspective === 'function') {
       window.applyOpenDeurForcedPerspective('miniLobby');
     }
-    sendOpenDeurDisplayUpdate('update', 'scene-round-opendeur-vragensteller');
 }
 
 function showReturnToQuestionerButton() {

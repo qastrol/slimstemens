@@ -408,6 +408,12 @@
   <div id="galerij-aanvul-grid" class="galerij-round-grid">
     <div class="grid-part part-left-full" id="galerijAanvulAnswersContainer">
       <div id="galerijAanvulAnswers" class="galerij-aanvul-answers-list"></div>
+      <div id="galerijAanvulLobby" aria-hidden="true">
+        <div class="galerij-aanvul-lobby-canvas">
+          <img src="assets/kandidatenstoelen.jpg" class="mini-bg" alt="Stoelen">
+          <div id="galerijAanvulLobbyPlayers"></div>
+        </div>
+      </div>
     </div>
 
     <div class="grid-part part2">
@@ -679,6 +685,10 @@
       <img id="juryMemberPhoto" alt="Aangepast jurylid" class="jury-member-photo" style="display:none;" />
     </div>
 
+    <div id="universalMediaOverlay" class="universal-media-overlay" hidden aria-hidden="true">
+      <img id="universalMediaImage" alt="Universele afbeelding" />
+      <video id="universalMediaVideo" playsinline></video>
+    </div>
     <div id="flashMessage"></div>
     <div id="hostAnswerRevealOverlay" class="host-answer-reveal" role="status" aria-live="assertive" hidden>
       <div class="host-answer-reveal-label">Host onthult een antwoord</div>

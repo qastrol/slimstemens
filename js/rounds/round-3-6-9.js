@@ -209,11 +209,192 @@ function resetThreeSixNineMediaState() {
   perRoundState.mediaQuestionVideoIndex = -1;
 }
 
-function nextThreeSixNineQuestion() {
+async function evaluateThreeSixNineExpression(expression, apiResponses) {
+  let position = 0;
+  const skipWhitespace = () => {
+    while (/\s/.test(expression[position] || '')) position += 1;
+  };
+  const consume = (character) => {
+    skipWhitespace();
+    if (expression[position] !== character) {
+      throw new Error(`verwacht '${character}' in de expressie.`);
+    }
+    position += 1;
+  };
+  const fetchApiValue = async () => {
+    const apiCall = /^api\b/i.exec(expression.slice(position));
+    if (!apiCall) {
+      throw new Error('ongeldige expressie; gebruik api("URL").pad.naar.waarde.');
+    }
+    position += apiCall[0].length;
+    consume('(');
+    skipWhitespace();
+    if (expression[position] !== '"') {
+      throw new Error('de API-URL moet tussen dubbele aanhalingstekens staan.');
+    }
+
+    const urlStart = position;
+    position += 1;
+    while (position < expression.length) {
+      if (expression[position] === '\\') {
+        position += 2;
+      } else if (expression[position] === '"') {
+        position += 1;
+        break;
+      } else {
+        position += 1;
+      }
+    }
+    let urlString;
+    try {
+      urlString = JSON.parse(expression.slice(urlStart, position));
+    } catch (error) {
+      throw new Error('de API-URL is geen geldige tekstwaarde.');
+    }
+    consume(')');
+
+    const path = [];
+    while (true) {
+      skipWhitespace();
+      if (expression[position] !== '.') break;
+      position += 1;
+      const property = /^[A-Za-z_$][\w$]*/.exec(expression.slice(position));
+      if (!property) {
+        throw new Error('ongeldig JSON-pad na de API-URL.');
+      }
+      if (['__proto__', 'prototype', 'constructor'].includes(property[0])) {
+        throw new Error('dit JSON-pad is niet toegestaan.');
+      }
+      path.push(property[0]);
+      position += property[0].length;
+    }
+
+    let url;
+    try {
+      url = new URL(urlString);
+    } catch (error) {
+      throw new Error('de API-URL is ongeldig.');
+    }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      throw new Error('gebruik een HTTP(S)-API-URL zonder inloggegevens.');
+    }
+
+    if (!apiResponses.has(url.href)) {
+      apiResponses.set(url.href, (async () => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch(url.href, { signal: controller.signal });
+          if (!response.ok) {
+            throw new Error(`de API antwoordde met HTTP ${response.status}.`);
+          }
+          return await response.json();
+        } finally {
+          clearTimeout(timeout);
+        }
+      })());
+    }
+
+    let value = await apiResponses.get(url.href);
+    for (const property of path) {
+      if (value === null || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, property)) {
+        throw new Error(`het JSON-pad '${path.join('.')}' bestaat niet in het API-antwoord.`);
+      }
+      value = value[property];
+    }
+    const number = typeof value === 'number' ? value : (typeof value === 'string' && value.trim() ? Number(value) : NaN);
+    if (!Number.isFinite(number)) {
+      throw new Error('de API-waarde is geen geldig getal.');
+    }
+    return number;
+  };
+
+  const parsePrimary = async () => {
+    skipWhitespace();
+    if (expression[position] === '+') {
+      position += 1;
+      return parsePrimary();
+    }
+    if (expression[position] === '-') {
+      position += 1;
+      return -(await parsePrimary());
+    }
+    if (expression[position] === '(') {
+      position += 1;
+      const value = await parseAddition();
+      consume(')');
+      return value;
+    }
+    if (/^api\b/i.test(expression.slice(position))) {
+      return fetchApiValue();
+    }
+    const number = /^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.exec(expression.slice(position));
+    if (number) {
+      position += number[0].length;
+      return Number(number[0]);
+    }
+    throw new Error('ongeldige expressie; gebruik getallen, haakjes, +, -, * of /.');
+  };
+  const parseMultiplication = async () => {
+    let value = await parsePrimary();
+    while (true) {
+      skipWhitespace();
+      const operator = expression[position];
+      if (operator !== '*' && operator !== '/') break;
+      position += 1;
+      const right = await parsePrimary();
+      value = operator === '*' ? value * right : value / right;
+    }
+    return value;
+  };
+  const parseAddition = async () => {
+    let value = await parseMultiplication();
+    while (true) {
+      skipWhitespace();
+      const operator = expression[position];
+      if (operator !== '+' && operator !== '-') break;
+      position += 1;
+      const right = await parseMultiplication();
+      value = operator === '+' ? value + right : value - right;
+    }
+    return value;
+  };
+
+  const result = await parseAddition();
+  skipWhitespace();
+  if (position !== expression.length || !Number.isFinite(result)) {
+    throw new Error('de expressie is ongeldig of levert geen eindig getal op.');
+  }
+  return String(result);
+}
+
+async function resolveThreeSixNineAnswer(value, apiResponses) {
+  if (typeof value !== 'string') return value;
+  const match = /^\{\{([\s\S]*)\}\}$/.exec(value.trim());
+  return match ? evaluateThreeSixNineExpression(match[1], apiResponses) : value;
+}
+
+async function resolveThreeSixNineQuestion(question) {
+  const apiResponses = new Map();
+  const resolvedQuestion = { ...question };
+  if (Array.isArray(question.answers)) {
+    resolvedQuestion.answers = await Promise.all(
+      question.answers.map((answer) => resolveThreeSixNineAnswer(answer, apiResponses))
+    );
+  }
+  if (typeof question.correctAnswer === 'string') {
+    resolvedQuestion.correctAnswer = await resolveThreeSixNineAnswer(question.correctAnswer, apiResponses);
+  }
+  return resolvedQuestion;
+}
+
+async function nextThreeSixNineQuestion() {
   if (!players.length) {
     flash('Maak eerst het spel aan met spelers');
     return;
   }
+
+  if (perRoundState.loadingQuestion) return;
 
   if(currentQuestionIndex >= perRoundState.max){
     flash('Einde van de 3-6-9 ronde!');
@@ -236,7 +417,24 @@ function nextThreeSixNineQuestion() {
     return;
   }
 
-  const q = perRoundState.questions[currentQuestionIndex] || { text: 'Placeholdervraag', answers: [], type: 'classic' };
+  const sourceQuestion = perRoundState.questions[currentQuestionIndex] || { text: 'Placeholdervraag', answers: [], type: 'classic' };
+  let q;
+  perRoundState.loadingQuestion = true;
+  const controlsEl = document.getElementById('roundControls');
+  if (controlsEl) {
+    controlsEl.querySelectorAll('button').forEach((button) => {
+      button.disabled = true;
+    });
+  }
+  try {
+    q = await resolveThreeSixNineQuestion(sourceQuestion);
+  } catch (error) {
+    perRoundState.loadingQuestion = false;
+    renderThreeSixNineControls();
+    flash(`Dynamisch antwoord kon niet worden berekend: ${error.message}`, 'wrong');
+    return;
+  }
+  perRoundState.loadingQuestion = false;
   perRoundState.currentQuestion = q; 
   currentQuestionIndex++;
 

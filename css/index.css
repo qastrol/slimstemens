@@ -189,6 +189,23 @@ button {
   font-weight: 600
 }
 
+.universal-media-icon-button {
+  min-width: 32px;
+  padding: 8px;
+  line-height: 1;
+}
+
+.universal-media-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.universal-media-rename input {
+  width: 180px;
+  max-width: 100%;
+}
+
 .secondary {
   background: #1f2937;
   color: #e6eef8

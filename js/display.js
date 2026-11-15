@@ -1,6 +1,9 @@
 let currentScene = null;
 let roundBumperState = null;
 let players = [];
+let universalMediaActiveAudio = null;
+let universalMediaActiveVideo = null;
+let universalMediaActiveId = null;
 const universalPerspectiveStyles = new Map();
 let universalPerspectivePreviousScene = null;
 let universalPerspectivePreviousStandings = null;
@@ -23,6 +26,7 @@ let threeSixNineOptionsPerspectiveMode = 'together';
 let questionQuarterPerspective = null;
 let questionQuarterPerspectiveViewport = null;
 let questionQuarterPerspectiveTarget = null;
+let questionQuarterRenderedState = null;
 let questionQuarterTargetPreviousPosition = '';
 let questionQuarterHiddenMiniLobby = null;
 let openDeurActiveScoreData = null;
@@ -45,6 +49,138 @@ const canonicalRoundDisplayNames = {
 function getCanonicalRoundDisplayName(value) {
   const normalized = String(value || '').replace(/^(het|de)\s+/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
   return canonicalRoundDisplayNames[normalized] || String(value || '').trim();
+}
+
+function sendUniversalMediaEnded(mediaId) {
+  if (!mediaId) return;
+
+  const message = JSON.stringify({ type: 'universal_media_ended', mediaId });
+  if (desktopBridge && typeof desktopBridge.send === 'function') {
+    desktopBridge.send(message);
+    return;
+  }
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(message);
+  }
+}
+
+function stopUniversalMediaPlayback() {
+  universalMediaActiveId = null;
+  if (universalMediaActiveAudio) {
+    universalMediaActiveAudio.onended = null;
+    universalMediaActiveAudio.onerror = null;
+    try {
+      universalMediaActiveAudio.pause();
+      universalMediaActiveAudio.currentTime = 0;
+    } catch (error) {
+      console.warn('Universele audio kon niet volledig worden gestopt:', error);
+    }
+    universalMediaActiveAudio = null;
+  }
+  if (universalMediaActiveVideo) {
+    universalMediaActiveVideo.onended = null;
+    universalMediaActiveVideo.onerror = null;
+    try {
+      universalMediaActiveVideo.pause();
+      universalMediaActiveVideo.removeAttribute('src');
+      universalMediaActiveVideo.load();
+    } catch (error) {
+      console.warn('Universele video kon niet volledig worden gestopt:', error);
+    }
+    universalMediaActiveVideo = null;
+  }
+
+  const overlay = document.getElementById('universalMediaOverlay');
+  const image = document.getElementById('universalMediaImage');
+  if (image) {
+    image.onerror = null;
+    image.removeAttribute('src');
+  }
+  if (overlay) {
+    overlay.hidden = true;
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.removeAttribute('data-media-type');
+  }
+}
+
+function finishUniversalMediaPlayback(mediaId) {
+  if (universalMediaActiveId !== mediaId) return;
+  stopUniversalMediaPlayback();
+  sendUniversalMediaEnded(mediaId);
+}
+
+function handleUniversalMediaUpdate(data) {
+  if (data.action === 'stop') {
+    if (!data.mediaId || universalMediaActiveId === data.mediaId) {
+      stopUniversalMediaPlayback();
+    }
+    return;
+  }
+
+  const media = data.media;
+  if (
+    data.action !== 'play' ||
+    !media ||
+    !['photo', 'video', 'audio'].includes(media.type) ||
+    typeof media.url !== 'string' ||
+    !media.url
+  ) {
+    console.warn('Universele media niet afgespeeld: ongeldige media-update ontvangen.');
+    return;
+  }
+
+  stopUniversalMediaPlayback();
+  const mediaId = String(data.mediaId || media.id || '');
+  universalMediaActiveId = mediaId;
+
+  if (media.type === 'audio') {
+    const audio = new Audio(media.url);
+    universalMediaActiveAudio = audio;
+    audio.onended = () => finishUniversalMediaPlayback(mediaId);
+    audio.onerror = () => {
+      console.warn('Universele audio kon niet worden geladen.');
+      finishUniversalMediaPlayback(mediaId);
+    };
+    audio.play().catch((error) => {
+      console.warn('Universele audio kon niet worden afgespeeld:', error);
+      finishUniversalMediaPlayback(mediaId);
+    });
+    return;
+  }
+
+  const overlay = document.getElementById('universalMediaOverlay');
+  const image = document.getElementById('universalMediaImage');
+  const video = document.getElementById('universalMediaVideo');
+  if (!overlay || !image || !video) {
+    console.error('Universele media-overlay ontbreekt op het display.');
+    stopUniversalMediaPlayback();
+    return;
+  }
+
+  overlay.dataset.mediaType = media.type;
+  overlay.hidden = false;
+  overlay.setAttribute('aria-hidden', 'false');
+  if (media.type === 'photo') {
+    image.onerror = () => {
+      console.warn('Universele afbeelding kon niet worden geladen.');
+      finishUniversalMediaPlayback(mediaId);
+    };
+    image.src = media.url;
+    return;
+  }
+
+  universalMediaActiveVideo = video;
+  video.onended = () => finishUniversalMediaPlayback(mediaId);
+  video.onerror = () => {
+    console.warn('Universele video kon niet worden geladen.');
+    finishUniversalMediaPlayback(mediaId);
+  };
+  video.src = media.url;
+  video.load();
+  video.play().catch((error) => {
+    console.warn('Universele video kon niet worden afgespeeld:', error);
+    finishUniversalMediaPlayback(mediaId);
+  });
 }
 
 function showHostAnswerReveal(answer) {
@@ -96,7 +232,20 @@ function hideFinaleCandidatePerspective() {
   const overlay = document.getElementById('finaleCandidatePerspectiveOverlay');
   if (!overlay) return;
   overlay.style.display = 'none';
+  overlay.classList.remove(
+    'finale-candidate-perspective-left',
+    'finale-candidate-perspective-standings'
+  );
   overlay.setAttribute('aria-hidden', 'true');
+}
+
+function updateFinaleCandidatePerspectiveBackground() {
+  const overlay = document.getElementById('finaleCandidatePerspectiveOverlay');
+  if (!overlay) return;
+  overlay.classList.toggle(
+    'finale-candidate-perspective-standings',
+    currentRoundDisplayKey === 'finale' && showingStandings
+  );
 }
 
 function updatePresenterOverlayTheme() {
@@ -130,6 +279,12 @@ function showFinaleCandidatePerspective(data) {
 
   photo.src = data.photoUrl || 'assets/avatar.png';
   photo.alt = data.playerName || 'Finalist';
+  const finalistSide = data.side ||
+    (players.filter(player => !player.isOut).findIndex(player =>
+      Number(player.index) === Number(data.playerIndex)
+    ) === 0 ? 'left' : 'right');
+  overlay.classList.toggle('finale-candidate-perspective-left', finalistSide === 'left');
+  updateFinaleCandidatePerspectiveBackground();
   overlay.style.display = 'flex';
   overlay.setAttribute('aria-hidden', 'false');
 }
@@ -183,11 +338,10 @@ function setBrandingBarContent(barEl) {
     return;
   }
 
-  const brandingMode = barEl.dataset.brandingMode || 'full';
   const existingLogo = barEl.querySelector('img');
-  const logoSrc = brandingMode === 'minimal'
-    ? (existingLogo?.getAttribute('src') || DEFAULT_DISPLAY_BRANDING.logoPath)
-    : (displayBranding.logoPath || existingLogo?.getAttribute('src') || DEFAULT_DISPLAY_BRANDING.logoPath);
+  const logoSrc = displayBranding.logoPath ||
+    existingLogo?.getAttribute('src') ||
+    DEFAULT_DISPLAY_BRANDING.logoPath;
   const logoAlt = existingLogo?.getAttribute('alt') || 'Het Slimste Mens logo';
 
   barEl.textContent = '';
@@ -198,7 +352,7 @@ function setBrandingBarContent(barEl) {
   logo.alt = logoAlt;
   barEl.appendChild(logo);
 
-  if (brandingMode !== 'minimal') {
+  if (displayBranding.titleSuffix) {
     barEl.appendChild(document.createTextNode(` ${displayBranding.titleSuffix}`));
   }
 }
@@ -262,6 +416,7 @@ function updateScene(sceneName) {
       wideLobby.style.display = sceneName === 'round-369' && showingThreeSixNineLobbyPerspective ? 'block' : 'none';
     }
     currentScene = sceneName;
+  updateFinaleCandidatePerspectiveBackground();
   if (roundBumperState?.phase === 'covered') {
     startRoundBumperExit();
   }
@@ -501,9 +656,21 @@ function connectWebSocket() {
       showingLobbyStandings = false;
     }
 
+    if (
+      ['round_start', 'update'].includes(data.type) &&
+      data.key &&
+      data.key !== currentRoundDisplayKey
+    ) {
+      questionQuarterPerspective = data.questionQuarterPerspective || null;
+      currentRoundDisplayKey = data.key;
+    }
+
     switch (data.type) {
       case 'audio':
         handleAudioMessage(data);
+        break;
+      case 'universal_media':
+        handleUniversalMediaUpdate(data);
         break;
       case 'host_answer_reveal':
         showHostAnswerReveal(data.answer);
@@ -620,6 +787,9 @@ function connectWebSocket() {
 
         
         if (data.key === 'opendeur') {
+          if (Object.prototype.hasOwnProperty.call(data, 'questionQuarterPerspective')) {
+            questionQuarterPerspective = data.questionQuarterPerspective;
+          }
           if (data.scene === 'scene-round-opendeur-lobby') {
             stopOpenDeurIntroVideoPlayback();
             updateScene('round-opendeur-lobby');
@@ -746,6 +916,9 @@ function handleAudioMessage(data) {
 
         
         if (data.key === 'opendeur') {
+          if (Object.prototype.hasOwnProperty.call(data, 'questionQuarterPerspective')) {
+            questionQuarterPerspective = data.questionQuarterPerspective;
+          }
           if (data.scene === 'scene-round-opendeur-lobby') {
             stopOpenDeurIntroVideoPlayback();
             updateScene('round-opendeur-lobby');
@@ -2075,6 +2248,11 @@ function renderOpenDeurVragensteller(data) {
 function renderOpenDeurVraag(data) {
     if (!data.currentQuestion) return;
     openDeurActiveScoreData = data;
+    document.querySelector('#opendeur-vraag-grid .part4-status')
+      ?.classList.toggle(
+        'advanced-perspective-cycle-active',
+        data.advancedPerspectiveCycleActive === true && data.isTimerRunning === true
+      );
 
     const { from, answers } = data.currentQuestion;
     const container = document.getElementById('odAnswerContainer');
@@ -2272,6 +2450,9 @@ function renderThreeSixNineLobbyPerspective(playersData) {
 
 function handlePuzzelDisplayUpdate(data) {
     preloadPuzzelImages(data.preloadPuzzelImages);
+    if (Object.prototype.hasOwnProperty.call(data, 'questionQuarterPerspective')) {
+      questionQuarterPerspective = data.questionQuarterPerspective;
+    }
     const incomingPlayers = Array.isArray(data.players)
       ? data.players
       : (Array.isArray(data.playersData) ? data.playersData : []);
@@ -2285,6 +2466,11 @@ function handlePuzzelDisplayUpdate(data) {
   if (scene === 'scene-round-puzzel-active') {
         updateScene('round-puzzel-active');
         puzzelActiveScoreData = data;
+        document.querySelector('#scene-round-puzzel-active .puzzel-info')
+          ?.classList.toggle(
+            'advanced-perspective-cycle-active',
+            data.advancedPerspectiveCycleActive === true && data.timerRunning === true
+          );
 
         
         renderMiniLobby(playersData, 'puzzelActiveMiniLobby');
@@ -2565,6 +2751,9 @@ function renderGalerijImage(container, imageSrc, alt) {
 
 function handleGalerijDisplayUpdate(data) {
   preloadGalerijImages(data.galleryImageSources);
+  if (Object.prototype.hasOwnProperty.call(data, 'questionQuarterPerspective')) {
+    questionQuarterPerspective = data.questionQuarterPerspective;
+  }
   const playersData = data.players || [];
   if (playersData.length > 0) {
     players = playersData;
@@ -2623,6 +2812,10 @@ function handleGalerijDisplayUpdate(data) {
       renderMiniLobby(playersData, 'galerijMainMiniLobby');
       const infoContainer = document.getElementById('galerijMainInfoContainer');
       if (infoContainer) {
+        infoContainer.classList.toggle(
+          'advanced-perspective-cycle-active',
+          data.advancedPerspectiveCycleActive === true && data.timerRunning === true
+        );
         infoContainer.innerHTML = `
           <div class="round-name round-title-badge">Galerij</div>
           <div class="round-image">Afbeelding ${data.imageIndex + 1 || 1} van ${data.totalImages || 0}</div>
@@ -2638,19 +2831,34 @@ function handleGalerijDisplayUpdate(data) {
 
     case 'scene-round-galerij-aanvul': {
       updateScene('round-galerij-aanvul');
+      const showLobbyDuringFill =
+        data.showLobbyDuringFill === true &&
+        data.allFound !== true &&
+        data.showFoundAnswers !== true;
+      document.getElementById('galerij-aanvul-grid')
+        ?.classList.toggle('show-lobby-in-answers', showLobbyDuringFill);
+      document.getElementById('galerijAanvulLobby')
+        ?.setAttribute('aria-hidden', String(!showLobbyDuringFill));
+      if (showLobbyDuringFill) {
+        renderMiniLobby(
+          playersData.length > 0 ? playersData : players,
+          'galerijAanvulLobbyPlayers'
+        );
+      }
       const answersContainer = document.getElementById('galerijAanvulAnswers');
       const maxPoints = 15;
 
       if (answersContainer && data.answers) {
         answersContainer.innerHTML = data.answers.map(a => {
-          const revealed = a.found || a.isFound || false;
+          const found = a.found || a.isFound || false;
+          const revealed = data.showFoundAnswers || found;
           const displayText = a.text;
           const points = a.points || maxPoints;
 
           return `
-            <div class="answer-line ${revealed ? 'found' : 'unfound'}">
+            <div class="answer-line ${found ? 'found' : 'unfound'}">
               <div class="answer-points">
-                  ${revealed ? `<span class="score-oval-face">${points}</span>` : ''}
+                  ${found ? `<span class="score-oval-face">${points}</span>` : ''}
               </div>
               <div class="answer-text ${revealed ? '' : 'blurred'}">
                 ${displayText}
@@ -2667,16 +2875,27 @@ function handleGalerijDisplayUpdate(data) {
 
       const infoEl = document.getElementById('galerijAanvulInfo');
       if (infoEl) {
+        document.getElementById('galerijAanvulInfoContainer')
+          ?.classList.toggle(
+            'advanced-perspective-cycle-active',
+            data.advancedPerspectiveCycleActive === true && data.timerRunning === true
+          );
         
         const totalAnswers = data.answers ? data.answers.length : 0;
         const foundAnswers = data.answers ? data.answers.filter(a => a.found || a.isFound).length : 0;
         const remainingAnswers = totalAnswers - foundAnswers;
         
         infoEl.innerHTML = `
-          <div class="round-status">Aanvulbeurt: ${data.activePlayer?.name || '-'}</div>
-          <div class="round-status" style="font-size: 1.8em; margin-top: 15px; color: #ffd17a;">
-            Nog ${remainingAnswers} van ${totalAnswers} antwoorden te vinden
-          </div>
+          ${data.allFound
+            ? `<div class="round-status" style="font-size: 1.8em; margin-top: 15px; color: #ffd17a;">
+                Alle ${totalAnswers} antwoorden gevonden
+              </div>`
+            : data.showFoundAnswers
+              ? '<div class="round-status" style="font-size: 1.8em; margin-top: 15px; color: #ffd17a;">Onthulde antwoorden</div>'
+            : `<div class="round-status">Aanvulbeurt: ${data.activePlayer?.name || '-'}</div>
+              ${showLobbyDuringFill ? '' : `<div class="round-status" style="font-size: 1.8em; margin-top: 15px; color: #ffd17a;">
+                Nog ${remainingAnswers} van ${totalAnswers} antwoorden te vinden
+              </div>`}`}
         `;
       }
       renderGalerijActiveScore(data);
@@ -2686,7 +2905,11 @@ function handleGalerijDisplayUpdate(data) {
     case 'scene-round-galerij-slideshow': {
       const imgContainer = document.getElementById('galerijSlideshowImageContainer');
       if (imgContainer) {
-        renderGalerijImage(imgContainer, data.imageSrc, 'Bespreekafbeelding');
+        if (data.totalImages === 0) {
+          imgContainer.innerHTML = '';
+        } else {
+          renderGalerijImage(imgContainer, data.imageSrc, 'Bespreekafbeelding');
+        }
       }
       
       
@@ -2697,7 +2920,11 @@ function handleGalerijDisplayUpdate(data) {
         infoEl.innerHTML = `
           <div class="round-name round-title-badge">Galerij</div>
           ${data.galleryTheme ? `<div class="round-status">Thema: ${data.galleryTheme}</div>` : ''}
-          ${data.imageAnswer ? `<div class="round-status" style="font-size: 2.5em; margin-top: 20px; color: #ffd17a;">Antwoord: ${data.imageAnswer}</div>` : ''}
+          ${data.totalImages === 0
+            ? '<div class="round-status">Alle antwoorden zijn gevonden; geen foto\'s om na te bespreken.</div>'
+            : data.imageAnswer
+              ? `<div class="round-status" style="font-size: 2.5em; margin-top: 20px; color: #ffd17a;">Antwoord: ${data.imageAnswer}</div>`
+              : ''}
         `;
       }
       renderPlayersBarCompact(playersData, activeIndex, 'galerijSlideshowPlayersBar');
@@ -2716,6 +2943,7 @@ function handleGalerijDisplayUpdate(data) {
       break;
     }
   }
+  renderQuestionQuarterPerspective();
 }
 
 function renderGalerijActiveScore(data) {
@@ -2778,7 +3006,10 @@ function renderGalerijActiveScore(data) {
 
 
   function handleCollectiefDisplayUpdate(data) {
-    const playersData = data.players || [];
+      if (Object.prototype.hasOwnProperty.call(data, 'questionQuarterPerspective')) {
+        questionQuarterPerspective = data.questionQuarterPerspective;
+      }
+      const playersData = data.players || [];
     const activeIndex = data.activeIndex ?? -1;
 
     
@@ -2840,6 +3071,8 @@ function renderGalerijActiveScore(data) {
           videoPlayer.onended = () => {
             handleCollectiefDisplayUpdate({
               ...data,
+              questionQuarterPerspective:
+                data.afterVideoQuestionQuarterPerspective || null,
               scene: 'scene-round-collectief-main'
             });
           };
@@ -2894,6 +3127,7 @@ function renderGalerijActiveScore(data) {
       }
 
     }
+    renderQuestionQuarterPerspective();
   }
 
   function renderCollectiefMainScores(data) {
@@ -3273,13 +3507,47 @@ function clearQuestionQuarterPerspective() {
     questionQuarterPerspectiveTarget = null;
   }
 
-  questionQuarterPerspectiveViewport?.remove();
+  const viewportToRemove = questionQuarterPerspectiveViewport;
+  const presenterToFadeOut = viewportToRemove?.querySelector(
+    '.collectief-answer-presenter'
+  );
+  if (presenterToFadeOut) {
+    const transitionDuration = getComputedStyle(presenterToFadeOut).transitionDuration;
+    const durationMs = Number.parseFloat(transitionDuration) *
+      (transitionDuration.trim().endsWith('ms') ? 1 : 1000);
+    presenterToFadeOut.classList.add('is-fading-out');
+    window.setTimeout(() => viewportToRemove.remove(), durationMs);
+  } else {
+    viewportToRemove?.remove();
+  }
   questionQuarterPerspectiveViewport = null;
+  questionQuarterRenderedState = null;
 }
 
 function renderQuestionQuarterPerspective() {
-  clearQuestionQuarterPerspective();
   const perspective = questionQuarterPerspective;
+  document.getElementById('collectief-main-grid')?.classList.toggle(
+    'presenter-in-answers',
+    currentScene === 'round-collectief-main' &&
+      perspective?.type === 'presenter' &&
+      perspective.zone === 'answers'
+  );
+  const renderedState = questionQuarterRenderedState;
+  if (
+    perspective &&
+    renderedState &&
+    questionQuarterPerspectiveViewport?.isConnected &&
+    questionQuarterPerspectiveTarget?.isConnected &&
+    renderedState.scene === currentScene &&
+    renderedState.type === perspective.type &&
+    renderedState.playerIndex === perspective.playerIndex &&
+    renderedState.photoData === perspective.photoData &&
+    renderedState.mode === perspective.mode
+  ) {
+    return;
+  }
+
+  clearQuestionQuarterPerspective();
   if (!perspective || !currentScene) return;
 
   const questionQuarterTargetSelectors = {
@@ -3300,7 +3568,10 @@ function renderQuestionQuarterPerspective() {
   const perspectiveSceneName = isFullscreenLobby ? universalPerspectivePreviousScene : currentScene;
   const perspectiveScene = document.getElementById(`scene-${perspectiveSceneName}`);
   const scene = document.getElementById(`scene-${currentScene}`);
-  const targetSelector = questionQuarterTargetSelectors[perspectiveSceneName];
+  const targetSelector = perspectiveSceneName === 'round-collectief-main' &&
+    perspective.zone === 'answers'
+      ? '#collectiefMainAnswersContainer'
+      : questionQuarterTargetSelectors[perspectiveSceneName];
   const perspectiveTarget = targetSelector
     ? perspectiveScene?.querySelector(targetSelector)
     : null;
@@ -3365,6 +3636,13 @@ function renderQuestionQuarterPerspective() {
   }
   questionQuarterPerspectiveViewport = viewport;
   target.appendChild(viewport);
+  questionQuarterRenderedState = {
+    scene: currentScene,
+    type: perspective.type,
+    playerIndex: perspective.playerIndex,
+    photoData: perspective.photoData,
+    mode: perspective.mode
+  };
 
   const removeIds = element => {
     if (element.id) element.removeAttribute('id');
@@ -3379,6 +3657,15 @@ function renderQuestionQuarterPerspective() {
       return;
     }
     const miniLobby = sourceMiniLobby.cloneNode(true);
+    const sourceCollectiefLobbyZoom = sourceMiniLobby.querySelector('#collectiefMainLobbyZoom');
+    const clonedCollectiefLobbyZoom = miniLobby.querySelector('#collectiefMainLobbyZoom');
+    const collectiefLobbyZoomStyle = sourceCollectiefLobbyZoom
+      ? getComputedStyle(sourceCollectiefLobbyZoom)
+      : null;
+    miniLobby.style.transform = 'none';
+    miniLobby.style.transformOrigin = '';
+    miniLobby.style.transition = '';
+    miniLobby.style.overflow = '';
     [
       '#odActiveScoreCircle',
       '#puzzelActiveScoreCircle',
@@ -3387,8 +3674,69 @@ function renderQuestionQuarterPerspective() {
       '#collectiefMainScoreCircles'
     ].forEach(selector => miniLobby.querySelector(selector)?.remove());
     removeIds(miniLobby);
+    if (clonedCollectiefLobbyZoom && collectiefLobbyZoomStyle) {
+      clonedCollectiefLobbyZoom.style.transform = collectiefLobbyZoomStyle.transform;
+      clonedCollectiefLobbyZoom.style.transformOrigin =
+        collectiefLobbyZoomStyle.transformOrigin;
+    }
     miniLobby.classList.add('question-quarter-mini-lobby');
     viewport.appendChild(miniLobby);
+
+    const sourceInlineStyles = {
+      transform: sourceMiniLobby.style.transform,
+      transformOrigin: sourceMiniLobby.style.transformOrigin,
+      transition: sourceMiniLobby.style.transition
+    };
+    const sourceCollectiefZoomInlineStyles = sourceCollectiefLobbyZoom
+      ? {
+          transform: sourceCollectiefLobbyZoom.style.transform,
+          transformOrigin: sourceCollectiefLobbyZoom.style.transformOrigin,
+          transition: sourceCollectiefLobbyZoom.style.transition
+        }
+      : null;
+    let sourceBounds;
+    let sourcePlayerPositions;
+    try {
+      sourceMiniLobby.style.transform = 'none';
+      sourceMiniLobby.style.transformOrigin = '';
+      sourceMiniLobby.style.transition = 'none';
+      if (sourceCollectiefLobbyZoom) {
+        sourceCollectiefLobbyZoom.style.transform = 'none';
+        sourceCollectiefLobbyZoom.style.transition = 'none';
+      }
+      const bounds = sourceMiniLobby.getBoundingClientRect();
+      sourceBounds = {
+        left: bounds.left,
+        top: bounds.top,
+        width: bounds.width,
+        height: bounds.height,
+        right: bounds.right,
+        bottom: bounds.bottom
+      };
+      sourcePlayerPositions = new Map(
+        Array.from(sourceMiniLobby.querySelectorAll('.player[data-player-index]'))
+          .map(player => {
+            const playerBounds = player.getBoundingClientRect();
+            return [player.dataset.playerIndex, {
+              left: playerBounds.left,
+              top: playerBounds.top
+            }];
+          })
+      );
+    } finally {
+      sourceMiniLobby.style.transform = sourceInlineStyles.transform;
+      sourceMiniLobby.style.transformOrigin = sourceInlineStyles.transformOrigin;
+      sourceMiniLobby.style.transition = sourceInlineStyles.transition;
+      if (sourceCollectiefLobbyZoom && sourceCollectiefZoomInlineStyles) {
+        sourceCollectiefLobbyZoom.style.transform =
+          sourceCollectiefZoomInlineStyles.transform;
+        sourceCollectiefLobbyZoom.style.transformOrigin =
+          sourceCollectiefZoomInlineStyles.transformOrigin;
+        sourceCollectiefLobbyZoom.style.transition =
+          sourceCollectiefZoomInlineStyles.transition;
+      }
+    }
+
     Array.from(miniLobby.children)
       .filter(element => !element.matches('.mini-bg'))
       .forEach(element => {
@@ -3399,17 +3747,10 @@ function renderQuestionQuarterPerspective() {
         element.style.height = '100%';
       });
 
-    const sourceBounds = sourceMiniLobby.getBoundingClientRect();
     if (sourceBounds.width && sourceBounds.height) {
-      const sourcePlayers = new Map(
-        Array.from(sourceMiniLobby.querySelectorAll('.player[data-player-index]'))
-          .map(player => [player.dataset.playerIndex, player])
-      );
       miniLobby.querySelectorAll('.player[data-player-index]').forEach(player => {
-        const sourcePlayer = sourcePlayers.get(player.dataset.playerIndex);
-        if (!sourcePlayer) return;
-
-        const bounds = sourcePlayer.getBoundingClientRect();
+        const bounds = sourcePlayerPositions.get(player.dataset.playerIndex);
+        if (!bounds) return;
         player.style.position = 'absolute';
         player.style.left =
           `${((bounds.left - sourceBounds.left) / sourceBounds.width) * 100}%`;
@@ -3421,23 +3762,21 @@ function renderQuestionQuarterPerspective() {
     }
 
     if (perspective.type === 'lobby') {
-      const sourceBounds = isFullscreenLobby
-        ? null
-        : sourceMiniLobby.getBoundingClientRect();
+      const lobbySourceBounds = isFullscreenLobby ? null : sourceBounds;
       const targetBounds = isFullscreenLobby
         ? null
         : perspectiveTarget?.getBoundingClientRect();
       const overlapWidth = targetBounds
-        ? Math.max(0, Math.min(sourceBounds.right, targetBounds.right) -
-          Math.max(sourceBounds.left, targetBounds.left))
+        ? Math.max(0, Math.min(lobbySourceBounds.right, targetBounds.right) -
+          Math.max(lobbySourceBounds.left, targetBounds.left))
         : 0;
       const overlapHeight = targetBounds
-        ? Math.max(0, Math.min(sourceBounds.bottom, targetBounds.bottom) -
-          Math.max(sourceBounds.top, targetBounds.top))
+        ? Math.max(0, Math.min(lobbySourceBounds.bottom, targetBounds.bottom) -
+          Math.max(lobbySourceBounds.top, targetBounds.top))
         : 0;
       const overlapArea = overlapWidth * overlapHeight;
-      const sourceArea = sourceBounds
-        ? sourceBounds.width * sourceBounds.height
+      const sourceArea = lobbySourceBounds
+        ? lobbySourceBounds.width * lobbySourceBounds.height
         : 0;
       if (sourceArea > 0 && overlapArea / sourceArea > 0.9) {
         questionQuarterHiddenMiniLobby = {
@@ -3457,18 +3796,30 @@ function renderQuestionQuarterPerspective() {
       return;
     }
 
-    miniLobby.style.overflow = 'hidden';
-    Array.from(miniLobby.children).forEach(element => {
-      if (element.id === 'collectiefMainScoreCircles') return;
+    if (perspectiveSceneName === 'round-collectief-main') {
+      miniLobby.style.overflow = 'visible';
       if (applyUniversalPerspectiveZoom(
-        element,
+        miniLobby,
         player,
         miniLobby,
         UNIVERSAL_PERSPECTIVE_ZOOM_SCALE
       )) {
-        questionQuarterTransformedElements.add(element);
+        questionQuarterTransformedElements.add(miniLobby);
       }
-    });
+    } else {
+      miniLobby.style.overflow = 'hidden';
+      Array.from(miniLobby.children).forEach(element => {
+        if (element.id === 'collectiefMainScoreCircles') return;
+        if (applyUniversalPerspectiveZoom(
+          element,
+          player,
+          miniLobby,
+          UNIVERSAL_PERSPECTIVE_ZOOM_SCALE
+        )) {
+          questionQuarterTransformedElements.add(element);
+        }
+      });
+    }
     return;
   }
 
@@ -3488,6 +3839,12 @@ function renderQuestionQuarterPerspective() {
     presenter.style.width = '100%';
     presenter.style.height = '100%';
     presenter.querySelector('.presenter-photo').src = perspective.photoData;
+    if (
+      currentScene === 'round-collectief-main' &&
+      perspective.zone === 'answers'
+    ) {
+      presenter.classList.add('collectief-answer-presenter');
+    }
     viewport.appendChild(presenter);
     return;
   }

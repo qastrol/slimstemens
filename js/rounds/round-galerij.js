@@ -1,5 +1,8 @@
 let currentGallery = null;
 let galleryImages = [];
+let galleryAllImages = [];
+let galerijReviewFilterDisabled = false;
+let galerijReviewPhaseInitialized = false;
 let galleryIndex = 0;
 let passedImages = [];
 let galleryPhase = 'pre'; 
@@ -17,6 +20,23 @@ let galleryTimerRunning = false;
 let galerijRoundOrder = []; 
 let galerijStarterOrder = [];
 let galerijStarterTurn = 0;
+
+function getGalerijAdvancedPerspectiveUpdateData() {
+  if (
+    window.advancedAutomaticSceneChangesEnabled !== true ||
+    window.automaticSceneChangesEnabled !== true
+  ) {
+    return {};
+  }
+
+  const usesQuestionQuarter = ['pre', 'main', 'aanvul', 'all-found'].includes(galleryPhase);
+  return {
+    advancedPerspectiveCycleActive: true,
+    questionQuarterPerspective: usesQuestionQuarter
+      ? window.getAdvancedQuestionQuarterPerspective?.(!galleryTimerRunning) || null
+      : null
+  };
+}
 
 function syncGalerijActivePlayerIndex() {
   if (galleryPhase === 'aanvul' && currentAanvulPlayer) {
@@ -47,7 +67,8 @@ function sendGalerijDisplayUpdate() {
         type: 'update',
         key: 'galerij',
         scene: 'scene-round-galerij-pre',
-        ...baseData
+        ...baseData,
+        extraData: getGalerijAdvancedPerspectiveUpdateData()
       });
     } else {
       sendDisplayUpdate({
@@ -55,7 +76,8 @@ function sendGalerijDisplayUpdate() {
         key: 'galerij',
         scene: 'scene-round-galerij-pre',
         players: players,
-        activeIndex: galleryPlayerIndex
+        activeIndex: galleryPlayerIndex,
+        ...getGalerijAdvancedPerspectiveUpdateData()
       });
       if (typeof window.applyAutomaticScenePerspective === 'function') {
         window.applyAutomaticScenePerspective('miniLobby');
@@ -71,6 +93,7 @@ function sendGalerijDisplayUpdate() {
       totalImages: galleryImages.length,
       automaticSceneChangesEnabled: window.automaticSceneChangesEnabled === true,
       timerRunning: galleryTimerRunning,
+      ...getGalerijAdvancedPerspectiveUpdateData(),
       ...galleryPreloadData
     };
     if (typeof sendRoundDisplayUpdate === 'function') {
@@ -91,18 +114,25 @@ function sendGalerijDisplayUpdate() {
         ...extraData
       });
     }
-  } else if (galleryPhase === 'aanvul') {
+  } else if (galleryPhase === 'aanvul' || galleryPhase === 'all-found') {
     const aanvulPlayerIndex = currentAanvulPlayer ? players.findIndex(p => p.name === currentAanvulPlayer.name) : resolvedActiveIndex;
     const extraData = {
       galleryTheme: currentGallery.theme,
-      answers: galleryImages.map(img => ({
+      answers: (galleryPhase === 'all-found'
+        ? galleryAllImages
+        : galleryImages).map(img => ({
         text: img.answer,
         found: img.found || false,
         points: 15
       })),
+      showLobbyDuringFill: galleryPhase === 'aanvul' &&
+        getRoundSetting('galerij', 'showLobbyDuringFill', false) === true,
+      allFound: galleryPhase === 'all-found' && galleryAllImages.every(img => img.found),
+      showFoundAnswers: galleryPhase === 'all-found',
       activePlayer: currentAanvulPlayer,
       automaticSceneChangesEnabled: window.automaticSceneChangesEnabled === true,
-      timerRunning: galleryTimerRunning
+      timerRunning: galleryTimerRunning,
+      ...getGalerijAdvancedPerspectiveUpdateData()
     };
     if (typeof sendRoundDisplayUpdate === 'function') {
       sendRoundDisplayUpdate({
@@ -129,9 +159,12 @@ function sendGalerijDisplayUpdate() {
       galleryTheme: currentGallery.theme,
       imageSrc: img?.src,
       imageAnswer: img?.answer,
+      imageIndex: galleryIndex,
+      totalImages: galleryImages.length,
       activePlayer: players[galleryPlayerIndex],
       automaticSceneChangesEnabled: window.automaticSceneChangesEnabled === true,
       timerRunning: galleryTimerRunning,
+      ...getGalerijAdvancedPerspectiveUpdateData(),
       ...galleryPreloadData
     };
     if (typeof sendRoundDisplayUpdate === 'function') {
@@ -167,6 +200,7 @@ function setupGalerijRound() {
   galleryPlayerIndex = 0;
   currentGallery = null;
   galleryImages = [];
+  galleryAllImages = [];
   galleryIndex = 0;
   passedImages = [];
   perRoundState.galerijFirstQuestionReached = false;
@@ -240,13 +274,7 @@ function setupGalerijRound() {
 
   flash('Galerijronde klaar om te starten.');
   
-  sendDisplayUpdate({
-    type: 'update',
-    key: 'galerij',
-    scene: 'scene-round-galerij-pre',
-    players: players,
-    activeIndex: galleryPlayerIndex
-  });
+  sendGalerijDisplayUpdate();
   if (typeof window.applyAutomaticScenePerspective === 'function') {
     window.applyAutomaticScenePerspective('miniLobby');
   }
@@ -318,7 +346,7 @@ function startGalerijTimer() {
     return;
   }
 
-  startThinkingCountdownTimer({
+  const timerStarted = startThinkingCountdownTimer({
     getActivePlayer: () => (galleryPhase === 'aanvul' ? currentAanvulPlayer : players[galleryPlayerIndex]),
     onStartMessage: `Tijd gestart voor ${activePlayer.name}`,
     onTick: () => {
@@ -339,7 +367,14 @@ function startGalerijTimer() {
     }
   });
 
+  if (!timerStarted) return;
   galleryTimerRunning = true;
+  if (
+    window.advancedAutomaticSceneChangesEnabled === true &&
+    window.automaticSceneChangesEnabled === true
+  ) {
+    window.startAdvancedPerspectiveCycle?.();
+  }
   sendGalerijDisplayUpdate();
 }
 
@@ -355,6 +390,7 @@ function stopGalerijTimer(playEndSound = false) {
   }
   
   galleryTimerRunning = false;
+  window.stopAdvancedPerspectiveCycle?.(true);
 }
 
 
@@ -425,10 +461,38 @@ function renderGalerijHostUI() {
       btnContainer.appendChild(btn);
     });
   }
+  else if (galleryPhase === 'all-found') {
+    const isLastGallery = galerijStarterTurn >= galerijStarterOrder.length - 1;
+    area.innerHTML = `
+      <h3>Onthulde antwoorden: ${currentGallery.theme}</h3>
+      <ul>${galleryAllImages.map(image => `<li>${image.answer}</li>`).join('')}</ul>
+      <button onclick="resumeGalerijSlideshow()">Terug naar bespreekfase</button>
+      ${!isLastGallery
+        ? `${renderGalerijAssignmentControls(nextPlayerIndex)}
+           <button class="secondary" onclick="startNextGalerijStarter()" style="margin-left:8px;">Volgende galerij (S)</button>`
+        : ''}
+    `;
+  }
 else if (galleryPhase === 'slideshow') {
     const img = galleryImages[galleryIndex];
     const canGoPreviousImage = galleryIndex > 0;
     const canGoNextImage = galleryIndex < (galleryImages.length - 1);
+    if (!img) {
+      area.innerHTML = `
+        <h3>Bespreekfase: ${currentGallery.theme}</h3>
+        <p>Alle antwoorden zijn gevonden; er zijn geen foto's om na te bespreken.</p>
+        ${isGalerijReviewFilterEnabled() && !galerijReviewFilterDisabled
+          ? '<button class="secondary" onclick="includeFoundImagesInReview()">Bespreek ook gevonden foto\'s</button>'
+          : ''}
+        <button class="secondary" onclick="showAllFoundAnswers()">Toon alle onthulde antwoorden</button>
+        ${isLastGallery
+          ? '<button onclick="endGalerijRound()">Galerijronde afronden</button>'
+          : `${renderGalerijAssignmentControls(nextPlayerIndex)}
+             <button onclick="startNextGalerijStarter()">Start volgende galerij (${nextPlayer.name}) (S)</button>`}
+      `;
+      return;
+    }
+
     area.innerHTML = `
       <h3>Bespreekfase: ${currentGallery.theme}</h3>
       <div style="width:480px;height:320px;background:#000;display:flex;align-items:center;justify-content:center;border-radius:8px;margin:8px 0;">
@@ -442,6 +506,10 @@ else if (galleryPhase === 'slideshow') {
       <div style="margin-top:8px;">
         ${canGoPreviousImage ? '<button class="secondary" onclick="showPreviousSlideshow()">Vorige afbeelding (←)</button>' : ''}
         ${canGoNextImage ? '<button class="secondary" onclick="showNextSlideshow()" style="margin-left:8px;">Volgende afbeelding (→)</button>' : ''}
+        ${isGalerijReviewFilterEnabled() && !galerijReviewFilterDisabled
+          ? '<button class="secondary" onclick="includeFoundImagesInReview()" style="margin-left:8px;">Bespreek ook gevonden foto\'s</button>'
+          : ''}
+        <button class="secondary" onclick="showAllFoundAnswers()" style="margin-left:8px;">Toon alle onthulde antwoorden</button>
         ${isLastGallery 
           ? `<div></div>` 
            : `${renderGalerijAssignmentControls(nextPlayerIndex)}
@@ -537,7 +605,12 @@ function startGalerijForPlayer(playerIndex) {
   // Beperk count tot beschikbare afbeeldingen
   count = Math.min(count, selectedGallery.images.length);
   
-  galleryImages = selectedGallery.images.slice(0, count);
+  galleryImages = selectedGallery.images
+    .slice(0, count)
+    .map(image => ({ ...image, found: false }));
+  galleryAllImages = galleryImages;
+  galerijReviewFilterDisabled = false;
+  galerijReviewPhaseInitialized = false;
   galleryIndex = 0;
   passedImages = [];
   galleryPhase = 'main';
@@ -579,6 +652,8 @@ function nextGalerijQuestion() {
         stopGalerijTimer(true);
         if (passedImages.length > 0) {
             startAanvulPhase();
+        } else if (galleryImages.every(image => image.found)) {
+            startAllFoundPhase();
         } else {
             startSlideshowPhase();
         }
@@ -669,7 +744,7 @@ function markAanvulAnswer(img) {
     
     if (galleryImages.every(p => p.found)) {
         stopGalerijTimer(false);
-        startSlideshowPhase();
+        startAllFoundPhase();
     } else {
         renderGalerijHostUI(); 
     }
@@ -678,10 +753,39 @@ function markAanvulAnswer(img) {
     sendGalerijDisplayUpdate();
 }
 
-function startSlideshowPhase() {
+function startAllFoundPhase() {
     stopGalerijTimer(false);
+    galleryPhase = 'all-found';
+    currentAanvulPlayer = null;
+    if (galerijStarterTurn >= galerijStarterOrder.length - 1
+        && typeof markCurrentRoundComplete === 'function') {
+      markCurrentRoundComplete();
+    }
+    syncGalerijActivePlayerIndex();
+    renderGalerijHostUI();
+    sendGalerijDisplayUpdate();
+    if (typeof window.applyAutomaticScenePerspective === 'function') {
+      window.applyAutomaticScenePerspective('miniLobby');
+    }
+}
+
+function isGalerijReviewFilterEnabled() {
+    return typeof getRoundSetting === 'function'
+      && getRoundSetting('galerij', 'onlyUnfoundForReview', false) === true;
+}
+
+function startSlideshowPhase(resumeIndex = 0, preserveReviewSelection = false) {
+    stopGalerijTimer(false);
+    window.setQuestionQuarterPerspective?.(null);
     galleryPhase = 'slideshow';
-    galleryIndex = 0;
+    if (!preserveReviewSelection) {
+      galerijReviewFilterDisabled = false;
+      galleryImages = isGalerijReviewFilterEnabled()
+        ? galleryAllImages.filter(image => !image.found)
+        : galleryAllImages.slice();
+    }
+    galerijReviewPhaseInitialized = true;
+    galleryIndex = Math.min(Math.max(resumeIndex, 0), Math.max(galleryImages.length - 1, 0));
   const isLastGallery = galerijStarterTurn >= (galerijStarterOrder.length - 1);
   if (isLastGallery && typeof markCurrentRoundComplete === 'function') {
     markCurrentRoundComplete();
@@ -705,6 +809,26 @@ function startSlideshowPhase() {
     if (typeof window.applyAutomaticScenePerspective === 'function') {
       window.applyAutomaticScenePerspective('miniLobby');
     }
+}
+
+function resumeGalerijSlideshow() {
+    startSlideshowPhase(galerijReviewPhaseInitialized ? galleryIndex : 0, galerijReviewPhaseInitialized);
+}
+
+function includeFoundImagesInReview() {
+    const currentImage = galleryImages[galleryIndex] || null;
+    galerijReviewFilterDisabled = true;
+    galleryImages = galleryAllImages.slice();
+    const originalIndex = currentImage ? galleryImages.indexOf(currentImage) : -1;
+    galleryIndex = originalIndex >= 0 ? originalIndex : 0;
+    renderGalerijHostUI();
+    sendGalerijDisplayUpdate();
+}
+
+function showAllFoundAnswers() {
+    galleryPhase = 'all-found';
+    renderGalerijHostUI();
+    sendGalerijDisplayUpdate();
 }
 
 function showNextSlideshow() {
@@ -771,6 +895,8 @@ function showPreviousSlideshow() {
 
 
 function endGalerijRound() {
+    window.stopAdvancedPerspectiveCycle?.();
+    window.setQuestionQuarterPerspective?.(null);
     galleryPhase = 'done';
     flash('Galerijronde compleet. Ga naar het eindscherm.');
     renderGalerijHostUI();

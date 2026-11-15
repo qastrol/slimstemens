@@ -21,9 +21,9 @@ body {
 }
 
 .builder-shell {
-  max-width: 1300px;
+  width: min(100%, 1920px);
   margin: 0 auto;
-  padding: 20px;
+  padding: 24px clamp(16px, 2.5vw, 48px);
 }
 
 .builder-header,
@@ -65,10 +65,13 @@ body {
 .builder-main {
   margin-top: 16px;
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
 }
 
 .card {
+  min-width: 0;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -82,6 +85,74 @@ body {
 
 .settings-group + .settings-group {
   margin-top: 14px;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.settings-layout .settings-group {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+
+.settings-category {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.settings-category > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #f7fbf9;
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+
+.settings-category > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-category > summary::after {
+  margin-left: 6px;
+  color: var(--accent);
+  content: "+";
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.settings-category[open] > summary::after {
+  content: "−";
+}
+
+.settings-category-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 400;
+}
+
+.settings-category-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+}
+
+.settings-layout .block-header {
+  margin-bottom: 12px;
 }
 
 .block-header h4 {
@@ -99,12 +170,43 @@ body {
   margin-top: 10px;
 }
 
+.round-settings-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.round-settings-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.round-settings-group legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
 .card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 10px;
+}
+
+.builder-main > .card:not(:first-child) .card-header {
+  flex-wrap: wrap;
+}
+
+.builder-main > .card:not(:first-child) .block-description {
+  max-width: 62ch;
 }
 
 .grid {
@@ -118,6 +220,12 @@ body {
 
 .grid.three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 16px;
 }
 
 .grid .full {
@@ -236,7 +344,9 @@ button.remove {
 }
 
 .puzzel-answer-field > select {
+  align-self: end;
   width: 100%;
+  height: 36px;
   min-width: 0;
   max-width: 130px;
 }
@@ -307,10 +417,23 @@ button.remove {
   gap: 8px;
 }
 
+@media (min-width: 1200px) {
+  #presenterScriptsOptions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #presenterScriptsOptions > label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 900px) {
   .grid.two,
   .grid.three,
   .compact-grid,
+  .round-settings-group,
   .media-row,
   .field-369-answer-row,
   .field-369-media-row {
@@ -323,8 +446,45 @@ button.remove {
     align-items: flex-start;
   }
 
+  .settings-base,
+  .settings-round,
+  .settings-media,
+  .settings-presentation {
+    grid-column: auto;
+  }
+
+  #presenterScriptsOptions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #presenterScriptsOptions > label:first-child {
+    grid-column: auto;
+  }
+
   .footer-actions {
     width: 100%;
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  .builder-shell {
+    padding: 12px;
+  }
+
+  .settings-category > summary {
+    flex-wrap: wrap;
+  }
+
+  .settings-category-hint {
+    margin-left: 0;
+  }
+
+  .card {
+    padding: 12px;
+  }
+
+  .card-header {
+    align-items: flex-start;
   }
 }

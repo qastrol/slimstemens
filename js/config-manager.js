@@ -28,6 +28,32 @@ function normalizeBrandingSettings(branding) {
   };
 }
 
+function getUniversalMediaItems() {
+  if (!Array.isArray(gameConfig?.media)) {
+    return [];
+  }
+
+  return gameConfig.media.reduce((items, media, configIndex) => {
+    if (
+      media &&
+      ['photo', 'video', 'audio'].includes(media.type) &&
+      typeof media.url === 'string' &&
+      media.url.trim()
+    ) {
+      items.push({
+        ...media,
+        url: media.url.trim(),
+        _configIndex: configIndex
+      });
+    }
+    return items;
+  }, []);
+}
+
+function isUniversalMediaRuntimeUploadEnabled() {
+  return configLoaded && gameConfig?.settings?.universalMedia?.allowRuntimeUploads === true;
+}
+
 function getBrandingSettings() {
   const branding = gameConfig?.settings?.branding;
   const normalized = normalizeBrandingSettings(branding);
@@ -140,6 +166,8 @@ function guessMimeType(filePath) {
     if (/\.m4a$/i.test(normalized)) return 'audio/mp4';
     if (/\.aac$/i.test(normalized)) return 'audio/aac';
     if (/\.flac$/i.test(normalized)) return 'audio/flac';
+    if (/\.opus$/i.test(normalized)) return 'audio/opus';
+  if (/(\.bmp)$/i.test(normalized)) return 'image/bmp';
   if (/(\.mp4)$/i.test(normalized)) return 'video/mp4';
   if (/(\.webm)$/i.test(normalized)) return 'video/webm';
   if (/(\.ogg)$/i.test(normalized)) return 'video/ogg';
@@ -659,6 +687,21 @@ async function remapConfigMediaFromZip(config, zip, electronZipImportId = null) 
     });
   }
 
+  if (
+    config?.settings?.branding &&
+    typeof config.settings.branding === 'object' &&
+    config.settings.branding.logoPath &&
+    config.settings.branding.logoPath !== DEFAULT_BRANDING_SETTINGS.logoPath
+  ) {
+    const logoResult = await tryMapPath(
+      config.settings.branding.logoPath,
+      'Titel-logo'
+    );
+    if (logoResult.found && logoResult.mapped) {
+      config.settings.branding.logoPath = logoResult.mapped;
+    }
+  }
+
   if (config?.settings?.presenter && typeof config.settings.presenter === 'object') {
     const presenterPhotoResult = await tryMapPath(
       config.settings.presenter.photoUrl || config.settings.presenter.photoData,
@@ -681,6 +724,23 @@ async function remapConfigMediaFromZip(config, zip, electronZipImportId = null) 
       config.settings.jury.photoUrl = juryPhotoResult.mapped;
       config.settings.jury.photoData = juryPhotoResult.mapped;
     }
+  }
+
+  if (Array.isArray(config?.media)) {
+    await mapWithConcurrency(config.media, async (media, mediaIndex) => {
+      if (!media || typeof media !== 'object') {
+        return;
+      }
+
+      const result = await tryMapPath(
+        media.url,
+        `Universele media ${mediaIndex + 1}`,
+        media.type === 'video'
+      );
+      if (result.found && result.mapped) {
+        media.url = result.mapped;
+      }
+    });
   }
 
   config._generatedBlobUrls = generatedBlobUrls;
@@ -763,6 +823,7 @@ async function parseConfigFromZip(file) {
 
 async function applyLoadedConfig(config) {
   const desktopBridge = typeof window !== 'undefined' ? window.slimstemensDesktopBridge : null;
+  validateDiscordWebhookSettings(config);
   const mediaWarnings = await validateConfigMediaPaths(config);
   if (mediaWarnings.length > 0) {
     console.warn('⚠️ Config media-waarschuwingen:', mediaWarnings);
@@ -777,7 +838,10 @@ async function applyLoadedConfig(config) {
   setActiveConfigBlobUrls(config._generatedBlobUrls || []);
   gameConfig = config;
   configLoaded = true;
-  console.log('Configuratie succesvol geladen:', config);
+  if (typeof window !== 'undefined') {
+    window.renderUniversalMediaControls?.();
+  }
+  console.log('Configuratie succesvol geladen:', getConfigLogSnapshot(config));
 
   // Update UI elementen a.d.h.v. config settings
   if (config.settings?.bumpers?.enabled !== undefined) {
@@ -813,6 +877,19 @@ async function applyLoadedConfig(config) {
 
 function collectMediaPathChecks(config) {
   const checks = [];
+
+  if (Array.isArray(config?.media)) {
+    config.media.forEach((media, mediaIndex) => {
+      const path = typeof media?.url === 'string' ? media.url.trim() : '';
+      if (path) {
+        checks.push({
+          round: 'media',
+          label: `Universele media ${mediaIndex + 1}`,
+          path
+        });
+      }
+    });
+  }
 
   const juryPhotoPath = config?.settings?.jury?.photoUrl || config?.settings?.jury?.photoData;
   if (typeof juryPhotoPath === 'string' && juryPhotoPath.trim()) {
@@ -1015,6 +1092,48 @@ function storeConfigMediaWarnings(warnings) {
   window.configMediaWarnings = Array.isArray(warnings) ? warnings : [];
 }
 
+function validateDiscordWebhookSettings(config) {
+  const webhookSettings = config?.settings?.discordWebhook;
+  if (webhookSettings?.enabled !== true) {
+    return;
+  }
+
+  let url;
+  try {
+    url = new URL(String(webhookSettings.webhookUrl || '').trim());
+  } catch (error) {
+    throw new Error('Discord webhookmodus is ingeschakeld, maar de webhook-URL ontbreekt of is ongeldig.');
+  }
+
+  if (
+    url.protocol !== 'https:' ||
+    !['discord.com', 'discordapp.com'].includes(url.hostname) ||
+    !/^\/api\/webhooks\/\d+\/[^/]+\/?$/.test(url.pathname) ||
+    url.username ||
+    url.password
+  ) {
+    throw new Error('Discord webhookmodus vereist een HTTPS-webhook-URL van discord.com of discordapp.com.');
+  }
+}
+
+function getConfigLogSnapshot(config) {
+  const webhookSettings = config?.settings?.discordWebhook;
+  if (!webhookSettings?.webhookUrl) {
+    return config;
+  }
+
+  return {
+    ...config,
+    settings: {
+      ...config.settings,
+      discordWebhook: {
+        ...webhookSettings,
+        webhookUrl: '[verborgen]'
+      }
+    }
+  };
+}
+
 /**
  * Laadt het configuratiebestand
  */
@@ -1028,6 +1147,7 @@ async function loadGameConfig() {
     }
     
     const config = await response.json();
+    validateDiscordWebhookSettings(config);
     const mediaWarnings = await validateConfigMediaPaths(config);
     if (mediaWarnings.length > 0) {
       console.warn('⚠️ Config media-waarschuwingen:', mediaWarnings);
@@ -1036,12 +1156,16 @@ async function loadGameConfig() {
     config._mediaWarnings = mediaWarnings;
     gameConfig = config;
     configLoaded = true;
-    console.log('Game configuratie geladen:', config);
+    console.log('Game configuratie geladen:', getConfigLogSnapshot(config));
     storeConfigMediaWarnings(mediaWarnings);
     setPendingUiConfig(config);
   } catch (error) {
     console.warn('Fout bij laden van game-config.json:', error.message);
     gameConfig = getDefaultConfig();
+  } finally {
+    if (typeof window !== 'undefined') {
+      window.renderUniversalMediaControls?.();
+    }
   }
 }
 
@@ -1065,8 +1189,15 @@ function getDefaultConfig() {
       },
       hostCheats: {
         enabled: false
+      },
+      galerij: {
+        showLobbyDuringFill: false
+      },
+      universalMedia: {
+        allowRuntimeUploads: false
       }
     },
+    media: [],
     threeSixNine: [],
     opendeur: [],
     puzzel: [],
@@ -1361,6 +1492,7 @@ function getPlayerModeSettings() {
   return {
     playerCount: playerMode.playerCount || defaults.playerCount,
     questionsPerRound: playerMode.questionsPerRound || defaults.questionsPerRound,
+    shufflePlayers: playerMode.shufflePlayers === true,
     players: Array.isArray(playerMode.players) ? playerMode.players : null
   };
 }
