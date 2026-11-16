@@ -801,7 +801,6 @@
         'media/369',
         {
           placeholder: `media/369/${typeSelect.value}`,
-          helperText: 'Optioneel: upload een bestand of vul het pad in.',
           uploadAccept: `${typeSelect.value === 'photo' ? 'image' : typeSelect.value}/*`,
           uploadTitle: `Kies een ${typeSelect.value}`
         }
@@ -900,7 +899,7 @@
     hideNameInput.type = 'checkbox';
     hideNameInput.checked = data.hideNameDuringSelection === true;
     hideNameInput.className = 'field-open-hide-name';
-    hideNameLabel.append(hideNameInput, ' Naam verbergen tijdens kiezen (alleen met video en thumbnail)');
+    hideNameLabel.append(hideNameInput, ' Naam van vragensteller verbergen bij vragensteller-fase (alleen met introvideo en thumbnail)');
     const remarksField = createTextAreaField('Opmerking (optioneel)', getOptionalRemark(data));
     const answersField = createFixedAnswerGroup('Antwoord', 4, Array.isArray(data.answers) ? data.answers : splitAnswers(data.answers), 'field-open-answer');
     const mediaField = createMediaInput(
@@ -909,18 +908,18 @@
       'media/opendeur',
       {
         placeholder: 'Vragensteller introvideo',
-        helperText: 'Optioneel: gebruik een introvideo voor de vraagsteller en de vraag.',
+        helperText: 'Optioneel: gebruik een introvideo voor de vraagsteller/vraag.',
         uploadAccept: 'video/*',
         uploadTitle: 'Kies een video'
       }
     );
     const thumbnailField = createMediaInput(
-      'Thumbnail afbeelding',
+      'Thumbnail',
       data.introThumbnailUrl || data.thumbnailUrl || data.introImageUrl || data.posterUrl || '',
       'media/opendeur',
       {
-        placeholder: 'Pad naar thumbnail afbeelding',
-        helperText: 'Verplicht zodra je een introvideo gebruikt. Upload eerst de thumbnail en daarna de video.',
+        placeholder: 'Pad naar thumbnail',
+        helperText: 'Verplicht bij gebruik van een introvideo.',
         uploadAccept: 'image/*',
         uploadTitle: 'Kies een afbeelding'
       }
@@ -1147,7 +1146,7 @@
     const settings = {
       branding: {
         titlePrefix: document.getElementById('brandingPrefix').value.trim() || 'de slimste mens',
-        titleSuffix: document.getElementById('brandingSuffix').value.trim() || 'van twitch',
+        titleSuffix: document.getElementById('brandingSuffix').value.trim() || '',
         logoPath: normalizePath(brandingLogoPath?.value) || 'assets/slimstemens.png'
       },
       bumpers: {
@@ -1660,7 +1659,7 @@
     if (document.getElementById('metaDescription')) document.getElementById('metaDescription').value = config?.metadata?.description || '';
 
     document.getElementById('brandingPrefix').value = config?.settings?.branding?.titlePrefix || 'de slimste mens';
-    document.getElementById('brandingSuffix').value = config?.settings?.branding?.titleSuffix || 'van twitch';
+    document.getElementById('brandingSuffix').value = config?.settings?.branding?.titleSuffix || '';
     if (brandingLogoPath) {
       brandingLogoPath.value = config?.settings?.branding?.logoPath || '';
     }

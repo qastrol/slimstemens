@@ -193,6 +193,10 @@ body {
   font-weight: 700;
 }
 
+.round-settings-group > .round-settings-full-row {
+  grid-column: 1 / -1;
+}
+
 .card-header {
   display: flex;
   align-items: center;
@@ -377,9 +381,20 @@ button.remove {
 
 .field-369-media-row {
   display: grid;
-  grid-template-columns: 120px 140px minmax(0, 1fr) auto;
+  grid-template-columns: 120px minmax(160px, 0.35fr) minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
+}
+
+.field-369-media-row > label,
+.field-369-media-row .media-row > label {
+  min-width: 0;
+}
+
+.field-369-media-row .field-369-media-note,
+.field-369-media-row .media-row > label > input {
+  width: 100%;
+  min-width: 0;
 }
 
 .media-row {

@@ -50,7 +50,7 @@
               <input id="brandingPrefix" type="text" value="de slimste mens" />
             </label>
             <label>Titeltekst na het logo
-              <input id="brandingSuffix" type="text" value="van twitch" />
+              <input id="brandingSuffix" type="text" value="" />
             </label>
             <div class="full">
               <div class="media-row">
@@ -76,7 +76,7 @@
             <p class="block-description">Starttijd, rondevolgorde en hostbediening.</p>
           </div>
           <div class="grid two">
-            <label>Aantal startseconden per kandidaat
+            <label class="full">Aantal startseconden per kandidaat
               <input id="settingStartSeconds" type="number" min="10" value="60" />
             </label>
             <label class="checkbox-label-align">
@@ -139,16 +139,16 @@
               <legend>Open Deur</legend>
               <label class="checkbox-label-align">
                 <input id="animateOpenDeurQuestionerSelection" type="checkbox" checked />
-                Animatie bij kiezen
+                Animatie bij kiezen vragensteller
               </label>
             </fieldset>
             <fieldset class="round-settings-group">
               <legend>Galerij</legend>
-              <label>Aantal foto's
+              <label class="round-settings-full-row">Aantal foto's
                 <input id="photoCountGalerij" type="number" min="1" value="10" />
               </label>
               <label class="checkbox-label-align">
-                <input id="manualAssignmentGalerij" type="checkbox" /> Handmatig thema toewijzen aan kandidaat
+                <input id="manualAssignmentGalerij" type="checkbox" /> Handmatig galerijthema toewijzen aan kandidaat
               </label>
               <label class="checkbox-label-align">
                 <input id="galerijOnlyUnfoundForReview" type="checkbox" />
@@ -164,7 +164,7 @@
               <label class="checkbox-label-align">
                 <input id="manualAssignmentCollectief" type="checkbox" /> Handmatig fragment toewijzen aan kandidaat
               </label>
-              <label>Einde-gedrag
+              <label>Einde ronde-gedrag
                 <select id="settingCollectiefEndOption">
                   <option value="lowestOut" selected>Kandidaat met laagste score valt af, overige kandidaten gaan naar finale</option>
                   <option value="highestWinner">Kandidaat met hoogste score Slimste van de Dag, overige kandidaten naar finale</option>
