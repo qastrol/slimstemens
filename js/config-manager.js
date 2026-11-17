@@ -1188,7 +1188,9 @@ function getDefaultConfig() {
         enabled: true
       },
       hostCheats: {
-        enabled: false
+        enabled: false,
+        forceStreamerBot: false,
+        streamerBotUrl: "ws://127.0.0.1:8080/"
       },
       galerij: {
         showLobbyDuringFill: false

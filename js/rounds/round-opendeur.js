@@ -265,6 +265,7 @@ function startOpenDeurQuestion(index) {
   
   q.answersDisplay = q.answers.slice(0, 4); 
   q.answered = Array(q.answersDisplay.length).fill(false);
+  q.answerPoints = Array(q.answersDisplay.length).fill(20);
   q.passedPlayers = [];
   perRoundState.allPlayersHavePassed = false;
 
@@ -378,6 +379,7 @@ function markOpenDeurAnswer(ansIndex){
 
   q.answered[ansIndex] = true;
   const gained = applyHostAnswerPoints(players[activePlayerIndex], 20, q);
+  q.answerPoints[ansIndex] = gained;
   players[activePlayerIndex].seconds += gained;
   flash(`${players[activePlayerIndex].name} correct antwoord (+${gained}s)`);
   playSFX('SFX/goed.mp3');
@@ -568,7 +570,6 @@ if (scene === 'scene-round-opendeur-vragensteller') {
             idx !== openDeurPreviewQuestionIndex &&
             !q.played,
         hideNameDuringSelection: q.hideNameDuringSelection === true &&
-            !!getOpenDeurIntroVideoUrl(q) &&
             !!getOpenDeurIntroThumbnailUrl(q),
         introThumbnailUrl: getOpenDeurIntroThumbnailUrl(q) || null
     }));
@@ -603,7 +604,8 @@ if (scene === 'scene-round-opendeur-vragensteller') {
             questionText: q.question,
             answers: q.answersDisplay.map((text, i) => ({
                 text: text,
-                isAnswered: q.answered[i]
+                isAnswered: q.answered[i],
+                points: q.answerPoints?.[i] ?? 20
             })),
           timeGain: 20,
           introVideoUrl: introVideoPayload,

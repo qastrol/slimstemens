@@ -285,6 +285,13 @@
       discordWebhookUrl.required = discordWebhookEnabled;
     }
 
+    const hostCheatsEnabled = !!document.getElementById('settingHostCheatsEnabled')?.checked;
+    const forceStreamerBotEnabled = !!document.getElementById('settingForceStreamerBot')?.checked;
+    const streamerBotUrlOptions = document.getElementById('settingStreamerBotUrlOptions');
+    if (streamerBotUrlOptions) {
+      streamerBotUrlOptions.style.display = hostCheatsEnabled && forceStreamerBotEnabled ? '' : 'none';
+    }
+
     updatePrefillVisibility();
   }
 
@@ -899,7 +906,7 @@
     hideNameInput.type = 'checkbox';
     hideNameInput.checked = data.hideNameDuringSelection === true;
     hideNameInput.className = 'field-open-hide-name';
-    hideNameLabel.append(hideNameInput, ' Naam van vragensteller verbergen bij vragensteller-fase (alleen met introvideo en thumbnail)');
+    hideNameLabel.append(hideNameInput, ' Naam van vragensteller verbergen bij vragensteller-fase (alleen met thumbnail)');
     const remarksField = createTextAreaField('Opmerking (optioneel)', getOptionalRemark(data));
     const answersField = createFixedAnswerGroup('Antwoord', 4, Array.isArray(data.answers) ? data.answers : splitAnswers(data.answers), 'field-open-answer');
     const mediaField = createMediaInput(
@@ -1143,6 +1150,8 @@
 
   function getSettings() {
     const discordWebhookEnabled = !!document.getElementById('discordWebhookEnabled')?.checked;
+    const forceStreamerBot = !!document.getElementById('settingForceStreamerBot')?.checked;
+    const streamerBotUrl = document.getElementById('settingStreamerBotUrl')?.value?.trim() || 'ws://127.0.0.1:8080/';
     const settings = {
       branding: {
         titlePrefix: document.getElementById('brandingPrefix').value.trim() || 'de slimste mens',
@@ -1165,7 +1174,10 @@
           !!document.getElementById('settingJuryEnabled')?.checked
       },
       hostCheats: {
-        enabled: !!document.getElementById('settingHostCheatsEnabled')?.checked
+        enabled: !!document.getElementById('settingHostCheatsEnabled')?.checked ||
+          forceStreamerBot,
+        forceStreamerBot,
+        ...(forceStreamerBot ? { streamerBotUrl } : {})
       },
       universalMedia: {
         allowRuntimeUploads: !!document.getElementById('allowUniversalMediaUploads')?.checked
@@ -1410,7 +1422,7 @@
         entry.introThumbnailUrl = normalizePath(introThumbnail);
       }
 
-      if (hideNameDuringSelection && introVideo && introThumbnail) {
+      if (hideNameDuringSelection && introThumbnail) {
         entry.hideNameDuringSelection = true;
       }
 
@@ -1674,7 +1686,16 @@
       'settingAdvancedAutomaticSceneChanges',
       config?.settings?.advancedAutomaticSceneChanges?.enabled === true
     );
-    setCheckboxValue('settingHostCheatsEnabled', !!config?.settings?.hostCheats?.enabled);
+    const forceStreamerBot = config?.settings?.hostCheats?.forceStreamerBot === true;
+    setCheckboxValue(
+      'settingHostCheatsEnabled',
+      !!config?.settings?.hostCheats?.enabled || forceStreamerBot
+    );
+    setCheckboxValue('settingForceStreamerBot', forceStreamerBot);
+    const streamerBotUrlInput = document.getElementById('settingStreamerBotUrl');
+    if (streamerBotUrlInput) {
+      streamerBotUrlInput.value = config?.settings?.hostCheats?.streamerBotUrl || 'ws://127.0.0.1:8080/';
+    }
     setCheckboxValue(
       'allowUniversalMediaUploads',
       config?.settings?.universalMedia?.allowRuntimeUploads === true
@@ -1825,6 +1846,18 @@
   document.getElementById('settingJuryType')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('settingPresenterScriptsEnabled')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('settingAutomaticSceneChanges')?.addEventListener('change', updateSettingsVisibility);
+  document.getElementById('settingHostCheatsEnabled')?.addEventListener('change', event => {
+    if (!event.currentTarget.checked) {
+      document.getElementById('settingForceStreamerBot').checked = false;
+    }
+    updateSettingsVisibility();
+  });
+  document.getElementById('settingForceStreamerBot')?.addEventListener('change', event => {
+    if (event.currentTarget.checked) {
+      document.getElementById('settingHostCheatsEnabled').checked = true;
+    }
+    updateSettingsVisibility();
+  });
   document.getElementById('prefillPlayersEnabled')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('prefillPlayerCount')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('discordWebhookEnabled')?.addEventListener('change', updateSettingsVisibility);

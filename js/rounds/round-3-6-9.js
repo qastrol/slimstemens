@@ -12,7 +12,7 @@ let threeSixNineAnswerRefreshToken = 0;
 
 function klok369_startLoop() {
   // Stop bestaande loop eerst
-  klok369_stopLoop();
+  klok369_stopLoop(false);
   
   klok369IsPlaying = true;
   klok369ElapsedSeconds = 0;
@@ -32,7 +32,7 @@ function klok369_startLoop() {
   } catch(e) {}
 }
 
-function klok369_stopLoop() {
+function klok369_stopLoop(flushPendingActions = true) {
   // Stop timer
   if (klok369TimerInterval) {
     clearInterval(klok369TimerInterval);
@@ -47,6 +47,10 @@ function klok369_stopLoop() {
       sendDisplayUpdate({ type: 'audio', action: 'loopStop' });
     }
   } catch(e) {}
+
+  if (flushPendingActions) {
+    window.flushPendingStreamerBotHostRequests?.();
+  }
 }
 
 function klok369_resetTimer() {
@@ -71,7 +75,7 @@ function klok369_toggleLoop() {
 }
 
 function klok369_handleCorrectAnswer() {
-  klok369_stopLoop();
+  klok369_stopLoop(false);
   klok369_resetTimer();
   klok369ErrorCount = 0;
 }
@@ -82,7 +86,7 @@ function klok369_handleWrongAnswer() {
   
   // Als 3 fouten, stop de loop
   if (klok369ErrorCount >= 3) {
-    klok369_stopLoop();
+    klok369_stopLoop(false);
     klok369ErrorCount = 0;
   }
 }
@@ -627,6 +631,7 @@ async function nextThreeSixNineQuestion() {
   renderThreeSixNineControls();
 
   sendThreeSixNineQuestionUpdate(q);
+  window.flushPendingStreamerBotHostRequests?.();
   scheduleThreeSixNineAnswerRefresh(sourceQuestion, currentQuestionIndex);
 
 }
@@ -688,6 +693,7 @@ function markThreeSixNineAnswer(isRight) {
   });
 
   renderPlayers();
+  window.flushPendingStreamerBotHostRequests?.();
 }
 
 
@@ -983,6 +989,7 @@ function selectDoeWinner(playerIndex) {
     });
     
     renderPlayers();
+    window.flushPendingStreamerBotHostRequests?.();
 }
 // Inschattingsvraag winnaar selecteren
 function selectEstimationWinner(playerIndex) {
@@ -1015,4 +1022,5 @@ function selectEstimationWinner(playerIndex) {
     });
     
     renderPlayers();
+    window.flushPendingStreamerBotHostRequests?.();
 }

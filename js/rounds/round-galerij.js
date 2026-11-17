@@ -123,7 +123,7 @@ function sendGalerijDisplayUpdate() {
         : galleryImages).map(img => ({
         text: img.answer,
         found: img.found || false,
-        points: 15
+        points: img.points ?? 15
       })),
       showLobbyDuringFill: galleryPhase === 'aanvul' &&
         getRoundSetting('galerij', 'showLobbyDuringFill', false) === true,
@@ -545,7 +545,7 @@ function forceSlideshowPhaseOnDisplay() {
         answers: galleryImages.map(p => ({
             text: p.answer,
             found: p.found || false,
-            points: 15
+            points: p.points ?? 15
         })),
         players: players,
         activePlayer: players[galleryPlayerIndex],
@@ -672,6 +672,7 @@ function markGalerijAnswer(isRight, answer) {
   if (isRight) {
     const gained = applyHostAnswerPoints(currentPlayer, 15, currentImage);
     currentPlayer.seconds += gained;
+    currentImage.points = gained;
     flash(`Goed! ${answer} levert +${gained}s op voor ${currentPlayer.name}`);
     playSFX('SFX/goed.mp3');
     currentImage.found = true; 
@@ -729,6 +730,7 @@ function markAanvulAnswer(img) {
 
     const gained = applyHostAnswerPoints(currentAanvulPlayer, 15, img);
     currentAanvulPlayer.seconds += gained;
+    img.points = gained;
     flash(`${currentAanvulPlayer.name} correct: ${img.answer} (+${gained}s)`);
     playSFX('SFX/goed.mp3');
 

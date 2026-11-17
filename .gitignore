@@ -20,6 +20,7 @@ game-config*
 *.swp
 *.swo
 *~
+streamerbot.cs
 
 # Local Python environment
 .venv/

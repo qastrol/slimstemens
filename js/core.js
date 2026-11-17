@@ -22,10 +22,16 @@ let hostCheatsEnabled = false;
 let hostTimerSpeed = 1;
 let thinkingTimerTickProgress = 0;
 let thinkingTimerPlayer = null;
+let thinkingTimerActivationId = 0;
+const consumedStreamerBotStackActionWindows = new Set();
 const pendingHostTimerSpeeds = new Map();
+const pendingHostTimerSpeedStacks = new Map();
 const pendingHostAnswerMultipliers = new Map();
+const pendingHostAnswerMultiplierStacks = new Map();
 const activeHostAnswerMultipliers = new Map();
-const hostCheatActions = new Map();
+const pendingStreamerBotHostRequests = [];
+const recentStreamerBotHostRequests = [];
+const recentStreamerBotHostRequestLimit = 5;
 let loopTimerAudio = null;
 let loopTimerSeconds = 0;       
 let presenterScriptsEnabled = false;
@@ -368,7 +374,7 @@ function connectToQuizServer() {
         send(message) {
           desktopBridge.send(message);
         }
-      };
+      }
       if (typeof desktopBridge.onMessage === 'function') {
         desktopBridge.onMessage(handleQuizTransportMessage);
       }
@@ -613,14 +619,15 @@ function getHostQuestionReference() {
 
 function getSelectedHostAnswerMultiplier(player) {
   const active = activeHostAnswerMultipliers.get(player);
-  if (active && active.question === getHostQuestionReference()) {
+  if (active && active.question === getHostQuestionReference() && !active.consumed) {
     return active.multiplier;
   }
   const pending = pendingHostAnswerMultipliers.get(player);
-  return pending?.multiplier || pending || 1;
+  if (pending) return pending.multiplier ?? pending;
+  return pendingHostAnswerMultiplierStacks.get(player)?.[0]?.multiplier || 1;
 }
 
-function setHostAnswerMultiplier(player, multiplier) {
+function setHostAnswerMultiplier(player, multiplier, stack = false) {
   if (!hostCheatsEnabled || !players.includes(player)) {
     flash('Deze hostfunctie is niet beschikbaar.');
     return false;
@@ -632,6 +639,22 @@ function setHostAnswerMultiplier(player, multiplier) {
   const question = getHostQuestionReference();
   const isCurrentPlayer = getHostTimerActivePlayer() === player;
   const isThreeSixNineDouble = multiplier === 2 && perRoundState?.round === 'threeSixNine';
+  if (stack) {
+    const pending = pendingHostAnswerMultiplierStacks.get(player) || [];
+    pending.push({
+      multiplier,
+      mode: isThreeSixNineDouble ? 'threeSixNineBonus' : null
+    });
+    pendingHostAnswerMultiplierStacks.set(player, pending);
+    const stackedCount = pending.length;
+    if (!isThreeSixNineDouble && isCurrentPlayer && question) {
+      activateHostAnswerMultiplier(player, question);
+    }
+    renderHostCheatControls();
+    flash(`Puntenmodifier klaar voor een volgende vraag van ${player.name} (${stackedCount} gestapeld).`);
+    return true;
+  }
+
   if (!isThreeSixNineDouble && isCurrentPlayer && question) {
     activeHostAnswerMultipliers.set(player, {
       multiplier,
@@ -659,28 +682,39 @@ function setHostAnswerMultiplier(player, multiplier) {
 function activateHostAnswerMultiplier(player, question = getHostQuestionReference(), forAnswer = false) {
   if (!question) return;
   const active = activeHostAnswerMultipliers.get(player);
-  if (active && active.question !== question) {
+  if (active) {
+    if (active.question === question) return;
     activeHostAnswerMultipliers.delete(player);
   }
 
   const pendingMultiplier = pendingHostAnswerMultipliers.get(player);
-  if (!pendingMultiplier) return;
+  const stackedMultipliers = pendingHostAnswerMultiplierStacks.get(player);
+  const nextStackedMultiplier = stackedMultipliers?.[0];
+  const nextMultiplier = pendingMultiplier || nextStackedMultiplier;
+  if (!nextMultiplier) return;
 
   const isThreeSixNineBonus = perRoundState?.round === 'threeSixNine' &&
     perRoundState.currentIsBonus === true &&
     question === getHostQuestionReference();
   const isOpenDeurAnswer = perRoundState?.round === 'opendeur' &&
     question === getHostQuestionReference();
-  const canActivate = pendingMultiplier.mode !== 'threeSixNineBonus' ||
+  const canActivate = nextMultiplier.mode !== 'threeSixNineBonus' ||
     (forAnswer && (isThreeSixNineBonus || isOpenDeurAnswer));
   if (canActivate) {
-    const multiplier = pendingMultiplier.multiplier ?? pendingMultiplier;
+    const multiplier = nextMultiplier.multiplier ?? nextMultiplier;
+    if (pendingMultiplier) {
+      pendingHostAnswerMultipliers.delete(player);
+    } else {
+      stackedMultipliers.shift();
+      if (stackedMultipliers.length === 0) {
+        pendingHostAnswerMultiplierStacks.delete(player);
+      }
+    }
     activeHostAnswerMultipliers.set(player, {
       multiplier,
       question,
-      mode: pendingMultiplier.mode || null
+      mode: nextMultiplier.mode || null
     });
-    pendingHostAnswerMultipliers.delete(player);
   }
 }
 
@@ -688,11 +722,11 @@ function applyHostAnswerPoints(player, points, question = getHostQuestionReferen
   if (!question || !player) return points;
   activateHostAnswerMultiplier(player, question, true);
   const active = activeHostAnswerMultipliers.get(player);
-  if (active?.question !== question) return points;
+  if (active?.question !== question || active.consumed) return points;
 
   const adjustedPoints = Math.round(points * active.multiplier * 2) / 2;
   if (active.mode === 'threeSixNineBonus') {
-    activeHostAnswerMultipliers.delete(player);
+    active.consumed = true;
   }
   return adjustedPoints;
 }
@@ -785,7 +819,6 @@ function renderHostCheatControls() {
   const answerStatus = document.getElementById('hostCheatAnswerStatus');
   const swapPlayerA = document.getElementById('hostCheatSwapPlayerA');
   const swapPlayerB = document.getElementById('hostCheatSwapPlayerB');
-  const extensionActions = document.getElementById('hostCheatExtensionActions');
   if (!panel || !playerSelect) return;
 
   panel.hidden = !hostCheatsEnabled || players.length === 0;
@@ -821,11 +854,15 @@ function renderHostCheatControls() {
     !!thinkingTimerInterval &&
     thinkingTimerPlayer === selectedPlayer &&
     getHostTimerActivePlayer() === selectedPlayer;
+  const stackedTimerSpeeds = selectedPlayer
+    ? pendingHostTimerSpeedStacks.get(selectedPlayer) || []
+    : [];
   const selectedSpeed = selectedPlayerIsOnClock
     ? hostTimerSpeed
-    : (selectedPlayer && pendingHostTimerSpeeds.has(selectedPlayer)
-      ? pendingHostTimerSpeeds.get(selectedPlayer)
-      : 1);
+    : (stackedTimerSpeeds[0] ??
+      (selectedPlayer && pendingHostTimerSpeeds.has(selectedPlayer)
+        ? pendingHostTimerSpeeds.get(selectedPlayer)
+        : 1));
 
   if (doubleTimerButton) {
     doubleTimerButton.disabled = !hostCheatsEnabled || !selectedPlayer;
@@ -843,9 +880,13 @@ function renderHostCheatControls() {
   }
 
   if (timerStatus) {
+    const pendingSpeedCount = stackedTimerSpeeds.length +
+      (selectedPlayer && pendingHostTimerSpeeds.has(selectedPlayer) ? 1 : 0);
     const status = selectedPlayerIsOnClock
       ? 'Actief voor deze beurt'
-      : selectedPlayer && pendingHostTimerSpeeds.has(selectedPlayer)
+      : pendingSpeedCount > 1
+        ? `${pendingSpeedCount} effecten klaar voor volgende beurten`
+        : pendingSpeedCount === 1
           ? getHostTimerActivePlayer() === selectedPlayer
             ? 'Ingesteld voor de huidige beurt'
             : 'Ingesteld voor de volgende beurt'
@@ -871,52 +912,28 @@ function renderHostCheatControls() {
   }
   if (answerStatus) {
     const activeMultiplier = selectedPlayer && activeHostAnswerMultipliers.get(selectedPlayer);
-    const pendingMultiplier = selectedPlayer && pendingHostAnswerMultipliers.get(selectedPlayer);
-    const hasActiveMultiplier = activeMultiplier?.question === getHostQuestionReference();
+    const pendingMultiplier = selectedPlayer && (
+      pendingHostAnswerMultipliers.get(selectedPlayer) ||
+      pendingHostAnswerMultiplierStacks.get(selectedPlayer)?.[0]
+    );
+    const pendingEffectCount = selectedPlayer
+      ? (pendingHostAnswerMultipliers.has(selectedPlayer) ? 1 : 0) +
+        (pendingHostAnswerMultiplierStacks.get(selectedPlayer)?.length || 0)
+      : 0;
+    const hasActiveMultiplier = activeMultiplier?.question === getHostQuestionReference() &&
+      !activeMultiplier.consumed;
     answerStatus.textContent = !selectedPlayer
       ? 'Selecteer een kandidaat om een puntenmodifier in te stellen.'
       : pendingMultiplier?.mode === 'threeSixNineBonus'
-        ? `Dubbele punten: eerstvolgende derde vraag van ${selectedPlayer.name}; als die niet meer komt, diens eerste goede antwoord in Open Deur.`
+        ? `Dubbele punten: eerstvolgende derde vraag van ${selectedPlayer.name}; als die niet meer komt, diens eerste goede antwoord in Open Deur.${pendingEffectCount > 1 ? ` ${pendingEffectCount} effecten klaar.` : ''}`
         : answerMultiplier !== 1
-          ? `Goede antwoorden: ${answerMultiplier === 2 ? 'dubbele' : 'halve'} punten (${hasActiveMultiplier ? 'deze vraag' : 'bij de eerstvolgende beurt'}).`
+          ? `Goede antwoorden: ${answerMultiplier === 2 ? 'dubbele' : 'halve'} punten (${hasActiveMultiplier ? 'deze vraag' : 'bij de eerstvolgende beurt'}).${pendingEffectCount > 1 ? ` ${pendingEffectCount} effecten klaar.` : ''}`
           : 'Goede antwoorden leveren de normale punten op.';
   }
   if (revealAnswerButton) {
     revealAnswerButton.disabled = !hostCheatsEnabled || getHostRevealChoices().length === 0;
   }
 
-  if (extensionActions) {
-    extensionActions.replaceChildren();
-    hostCheatActions.forEach(action => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'secondary';
-      button.textContent = action.label;
-      button.addEventListener('click', () => {
-        const player = getHostCheatSelectedPlayer();
-        if (!player) {
-          flash('Selecteer eerst een kandidaat.');
-          return;
-        }
-        try {
-          action.handler({
-            player,
-            playerIndex: player.index,
-            amount: document.getElementById('hostCheatAmount')?.valueAsNumber,
-            adjustScore: (operation, amount) => applyHostScoreChange(player, operation, amount),
-            setActivePlayer: () => setHostActivePlayer(player),
-            setTimerSpeed: speed => setHostTimerSpeed(player, speed),
-            setAnswerMultiplier: multiplier => setHostAnswerMultiplier(player, multiplier),
-            flash
-          });
-        } catch (error) {
-          console.error(`Hostactie "${action.id}" mislukt:`, error);
-          flash(`Hostactie mislukt: ${error.message || error}`);
-        }
-      });
-      extensionActions.appendChild(button);
-    });
-  }
 }
 
 function applyHostScoreChange(player, operation, amount) {
@@ -973,13 +990,27 @@ function setHostActivePlayer(player) {
   return true;
 }
 
-function setHostTimerSpeed(player, speed) {
+function setHostTimerSpeed(player, speed, stack = false) {
   if (!hostCheatsEnabled || !players.includes(player)) {
     flash('Deze hostfunctie is niet beschikbaar.');
     return false;
   }
   if (![0.5, 1, 2].includes(speed)) {
     throw new RangeError('Timersnelheid moet 0,5×, 1× of 2× zijn.');
+  }
+
+  if (stack) {
+    const pending = pendingHostTimerSpeedStacks.get(player) || [];
+    pending.push(speed);
+    pendingHostTimerSpeedStacks.set(player, pending);
+    renderHostCheatControls();
+    const speedDescription = speed === 2
+      ? 'twee keer zo snel'
+      : speed === 0.5
+        ? 'twee keer zo langzaam'
+        : 'normale snelheid';
+    flash(`${speedDescription[0].toUpperCase()}${speedDescription.slice(1)} toegevoegd voor de volgende klok van ${player.name}.`);
+    return true;
   }
 
   const isCurrentTurn = getHostTimerActivePlayer() === player;
@@ -1008,9 +1039,64 @@ function setHostTimerSpeed(player, speed) {
   return true;
 }
 
-window.executeStreamerBotHostRequest = function executeStreamerBotHostRequest(request) {
-  if (!desktopBridge || !hostCheatsEnabled) {
-    throw new Error('Streamer.bot-opdrachten zijn alleen beschikbaar met Electron en uitgebreide hostmodus.');
+function getStreamerBotHostRequestPlayer(index, name) {
+  if (index !== undefined && index !== null && String(index).trim() !== '') {
+    const numericIndex = Number(index);
+    return Number.isFinite(numericIndex)
+      ? players.find(player => player.index === numericIndex)
+      : undefined;
+  }
+  if (typeof name !== 'string' || !name.trim()) return undefined;
+  const normalizedName = name.trim().toLocaleLowerCase();
+  const matchingPlayers = players.filter(player =>
+    player.name.trim().toLocaleLowerCase() === normalizedName
+  );
+  if (matchingPlayers.length > 1) {
+    throw new Error(`Meerdere kandidaten hebben de naam "${name.trim()}"; gebruik playerIndex.`);
+  }
+  return matchingPlayers[0];
+}
+
+function isStreamerBotStackableAction(request) {
+  const operation = request?.arguments?.operation;
+  return operation === 'speedUpTimer' ||
+    operation === 'slowDownTimer' ||
+    operation === 'doubleAnswerPoints';
+}
+
+function getStreamerBotStackActionWindow(request, player) {
+  const operation = request?.arguments?.operation;
+  if (thinkingTimerInterval &&
+      thinkingTimerPlayer === player &&
+      getHostTimerActivePlayer() === player) {
+    return `${operation}:timer:${thinkingTimerActivationId}:${player.index}`;
+  }
+  if (operation === 'doubleAnswerPoints' &&
+      perRoundState?.round === 'threeSixNine' &&
+      roundRunning &&
+      perRoundState.currentQuestion &&
+      getHostTimerActivePlayer() === player) {
+    return `${operation}:threeSixNine:${currentQuestionIndex}:${player.index}`;
+  }
+  return null;
+}
+
+function isStreamerBotHostRequestReady(request) {
+  const operation = request?.arguments?.operation;
+  if (operation === 'revealAnswer') return false;
+  if (isStreamerBotStackableAction(request)) {
+    const args = request.arguments;
+    const player = getStreamerBotHostRequestPlayer(args.playerIndex, args.playerName);
+    if (!player) return true;
+    const windowKey = getStreamerBotStackActionWindow(request, player);
+    return windowKey !== null && !consumedStreamerBotStackActionWindows.has(windowKey);
+  }
+  return !isStreamerBotHostClockRunning();
+}
+
+function applyStreamerBotHostRequest(request) {
+  if (!hostCheatsEnabled) {
+    throw new Error('Streamer.bot-opdrachten zijn alleen beschikbaar met uitgebreide hostmodus.');
   }
   if (!request || typeof request !== 'object' || typeof request.name !== 'string') {
     throw new TypeError('Ongeldige Streamer.bot-opdracht.');
@@ -1019,23 +1105,7 @@ window.executeStreamerBotHostRequest = function executeStreamerBotHostRequest(re
   const args = request.arguments && typeof request.arguments === 'object'
     ? request.arguments
     : {};
-  const getPlayer = (index, name) => {
-    if (index !== undefined && index !== null && String(index).trim() !== '') {
-      const numericIndex = Number(index);
-      return Number.isFinite(numericIndex)
-        ? players.find(player => player.index === numericIndex)
-        : undefined;
-    }
-    if (typeof name !== 'string' || !name.trim()) return undefined;
-    const normalizedName = name.trim().toLocaleLowerCase();
-    const matchingPlayers = players.filter(player =>
-      player.name.trim().toLocaleLowerCase() === normalizedName
-    );
-    if (matchingPlayers.length > 1) {
-      throw new Error(`Meerdere kandidaten hebben de naam "${name.trim()}"; gebruik playerIndex.`);
-    }
-    return matchingPlayers[0];
-  };
+  const getPlayer = getStreamerBotHostRequestPlayer;
   const getRequiredPlayer = (index = args.playerIndex, name = args.playerName) => {
     const player = getPlayer(index, name);
     if (!player) {
@@ -1061,7 +1131,7 @@ window.executeStreamerBotHostRequest = function executeStreamerBotHostRequest(re
         case 'slowDownTimer':
           return setHostTimerSpeed(getRequiredPlayer(), 0.5);
         case 'doubleAnswerPoints':
-          return setHostAnswerMultiplier(getRequiredPlayer(), 2);
+          return setHostAnswerMultiplier(getRequiredPlayer(), 2, true);
         case 'revealAnswer':
           return revealRandomHostAnswer();
         case 'setQuizName': {
@@ -1082,36 +1152,45 @@ window.executeStreamerBotHostRequest = function executeStreamerBotHostRequest(re
           flash('Quiztekst vóór en ná het logo gewijzigd via Streamer.bot.');
           return true;
         }
-        case 'swapPlayers': {
+        case 'swapPlayers':
+        case 'swapPlayersKeepScores': {
           const playerA = getRequiredPlayer();
           const playerB = getPlayer(args.otherPlayerIndex, args.otherPlayerName);
           if (!playerB) {
             throw new Error('Tweede kandidaat niet gevonden; geef een geldige otherPlayerIndex of otherPlayerName mee.');
           }
           if (playerA === playerB) throw new Error('Kies twee verschillende kandidaten om te wisselen.');
-          [playerA.name, playerB.name] = [playerB.name, playerA.name];
-          [playerA.photoUrl, playerB.photoUrl] = [playerB.photoUrl, playerA.photoUrl];
+          if (args.operation === 'swapPlayersKeepScores') {
+            const indexA = players.indexOf(playerA);
+            const indexB = players.indexOf(playerB);
+            [players[indexA], players[indexB]] = [playerB, playerA];
+            [playerA.index, playerB.index] = [playerB.index, playerA.index];
+            [playerA.position, playerB.position] = [playerB.position, playerA.position];
+            if (perRoundState?.round === 'galerij') {
+              syncGalerijActivePlayerIndex();
+              renderGalerijHostUI();
+              sendGalerijDisplayUpdate();
+            }
+          } else {
+            [playerA.name, playerB.name] = [playerB.name, playerA.name];
+            [playerA.photoUrl, playerB.photoUrl] = [playerB.photoUrl, playerA.photoUrl];
+          }
           renderPlayers();
-          flash(`${playerA.name} en ${playerB.name} wisselen van stoel en score.`);
-          return true;
-        }
-        case 'extension': {
-          const action = hostCheatActions.get(String(args.actionId || ''));
-          if (!action) throw new Error(`Niet-geregistreerde hostuitbreiding: ${String(args.actionId)}`);
-          const player = args.playerIndex === undefined && args.playerName === undefined
-            ? getHostCheatSelectedPlayer()
-            : getRequiredPlayer();
-          if (!player) throw new Error('Selecteer een kandidaat voor deze hostuitbreiding.');
-          action.handler({
-            player,
-            playerIndex: player.index,
-            amount: args.amount === undefined ? undefined : Number(args.amount),
-            adjustScore: (operation, value) => applyHostScoreChange(player, operation, value),
-            setActivePlayer: () => setHostActivePlayer(player),
-            setTimerSpeed: speed => setHostTimerSpeed(player, speed),
-            setAnswerMultiplier: multiplier => setHostAnswerMultiplier(player, multiplier),
-            flash
-          });
+          if (args.operation === 'swapPlayersKeepScores' &&
+              perRoundState?.round === 'finale' && roundRunning &&
+              perRoundState.finale?.questions && !perRoundState.finale.gameEnded) {
+            const finale = perRoundState.finale;
+            if (finale.currentQuestion) {
+              renderFinaleHostUI(finale.awaitingHostNext ? 'answered' : 'main');
+              sendFinaleDisplayUpdate('update', 'scene-round-finale-main');
+            } else {
+              renderFinaleHostUI('pre_start', finale.afvallerOriginalIndex);
+              sendFinaleDisplayUpdate('update', 'scene-round-finale-pre', { afvallerIndex: -1 });
+            }
+          }
+          flash(args.operation === 'swapPlayersKeepScores'
+            ? `${playerA.name} en ${playerB.name} wisselen van stoel met behoud van hun eigen score.`
+            : `${playerA.name} en ${playerB.name} wisselen van stoel en score.`);
           return true;
         }
         default:
@@ -1120,31 +1199,137 @@ window.executeStreamerBotHostRequest = function executeStreamerBotHostRequest(re
     default:
       throw new Error(`Onbekende Streamer.bot-opdracht: ${request.name}`);
   }
-};
+}
 
-window.registerHostCheatAction = function registerHostCheatAction(action) {
-  if (!action || typeof action.id !== 'string' || !action.id.trim() ||
-      typeof action.label !== 'string' || !action.label.trim() ||
-      typeof action.handler !== 'function') {
-    throw new TypeError('Een hostactie vereist een id, label en handlerfunctie.');
+function isStreamerBotHostClockRunning() {
+  return !!thinkingTimerInterval ||
+    (typeof klok369IsPlaying !== 'undefined' && klok369IsPlaying);
+}
+
+function notifyStreamerBotRequestListsUpdated() {
+  window.dispatchEvent(new CustomEvent('slimstemens:streamerbot-request-lists-updated', {
+    detail: {
+      pending: pendingStreamerBotHostRequests.slice(),
+      recent: recentStreamerBotHostRequests.slice()
+    }
+  }));
+}
+
+function applyAndRecordStreamerBotHostRequest(request, notify = true) {
+  const args = request?.arguments && typeof request.arguments === 'object'
+    ? request.arguments
+    : {};
+  const player = isStreamerBotStackableAction(request)
+    ? getStreamerBotHostRequestPlayer(args.playerIndex, args.playerName)
+    : undefined;
+  const windowKey = player
+    ? getStreamerBotStackActionWindow(request, player)
+    : null;
+  const result = applyStreamerBotHostRequest(request);
+  if (result !== false) {
+    if (windowKey) consumedStreamerBotStackActionWindows.add(windowKey);
+    recentStreamerBotHostRequests.unshift({
+      request,
+      executedAt: Date.now()
+    });
+    recentStreamerBotHostRequests.length = Math.min(
+      recentStreamerBotHostRequests.length,
+      recentStreamerBotHostRequestLimit
+    );
   }
-  const id = action.id.trim();
-  if (hostCheatActions.has(id)) {
-    throw new Error(`Hostactie "${id}" is al geregistreerd.`);
+  if (notify) notifyStreamerBotRequestListsUpdated();
+  return result;
+}
+
+function flushPendingStreamerBotHostRequests() {
+  if (pendingStreamerBotHostRequests.length === 0) {
+    return 0;
   }
-  hostCheatActions.set(id, {
-    id,
-    label: action.label.trim(),
-    handler: action.handler
-  });
-  renderHostCheatControls();
+
+  const requests = pendingStreamerBotHostRequests.splice(0);
+  let appliedCount = 0;
+  let processedCount = 0;
+  for (let index = 0; index < requests.length; index++) {
+    const request = requests[index];
+    try {
+      if (!isStreamerBotHostRequestReady(request)) {
+        pendingStreamerBotHostRequests.push(request);
+        continue;
+      }
+      processedCount++;
+      if (applyAndRecordStreamerBotHostRequest(request, false) !== false) {
+        appliedCount++;
+      }
+    } catch (error) {
+      processedCount++;
+      console.error('Uitgestelde Streamer.bot-hostopdracht mislukt:', error);
+      flash(`Uitgestelde Streamer.bot-opdracht mislukt: ${error.message || error}`);
+    }
+  }
+
+  notifyStreamerBotRequestListsUpdated();
+  if (processedCount > 0) {
+    window.dispatchEvent(new CustomEvent('slimstemens:streamerbot-host-requests-applied', {
+      detail: { appliedCount, totalCount: processedCount }
+    }));
+  }
+  return appliedCount;
+}
+
+window.flushPendingStreamerBotHostRequests = flushPendingStreamerBotHostRequests;
+window.executeStreamerBotHostRequest = function executeStreamerBotHostRequest(request) {
+  if (!hostCheatsEnabled) {
+    throw new Error('Streamer.bot-opdrachten zijn alleen beschikbaar met uitgebreide hostmodus.');
+  }
+  if (!request || typeof request !== 'object' || typeof request.name !== 'string') {
+    throw new TypeError('Ongeldige Streamer.bot-opdracht.');
+  }
+
+  if (!isStreamerBotHostRequestReady(request)) {
+    pendingStreamerBotHostRequests.push(request);
+    notifyStreamerBotRequestListsUpdated();
+    flash(`Streamer.bot-opdracht staat in de wachtrij (${pendingStreamerBotHostRequests.length}).`);
+    return 'queued';
+  }
+
+  return applyAndRecordStreamerBotHostRequest(request);
+};
+window.executeQueuedStreamerBotHostRequest = function executeQueuedStreamerBotHostRequest(index) {
+  if (!hostCheatsEnabled) {
+    throw new Error('Streamer.bot-opdrachten zijn alleen beschikbaar met uitgebreide hostmodus.');
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= pendingStreamerBotHostRequests.length) {
+    return false;
+  }
+
+  const request = pendingStreamerBotHostRequests[index];
+  if (request?.arguments?.operation !== 'revealAnswer') {
+    throw new TypeError('Alleen opdrachten voor antwoord onthullen kunnen handmatig worden gestart.');
+  }
+
+  const result = applyAndRecordStreamerBotHostRequest(request, false);
+  if (result === false) {
+    notifyStreamerBotRequestListsUpdated();
+    return 'unavailable';
+  }
+
+  pendingStreamerBotHostRequests.splice(index, 1);
+  notifyStreamerBotRequestListsUpdated();
+  return true;
 };
 
 document.getElementById('hostCheatsEnabledCheckbox')?.addEventListener('change', event => {
   hostCheatsEnabled = event.currentTarget.checked;
+  let cancelledStreamerBotRequests = 0;
   if (!hostCheatsEnabled) {
+    cancelledStreamerBotRequests = pendingStreamerBotHostRequests.length;
+    pendingStreamerBotHostRequests.length = 0;
+    consumedStreamerBotStackActionWindows.clear();
+    notifyStreamerBotRequestListsUpdated();
     pendingHostTimerSpeeds.clear();
+    pendingHostTimerSpeedStacks.clear();
     pendingHostAnswerMultipliers.clear();
+    pendingHostAnswerMultiplierStacks.clear();
     activeHostAnswerMultipliers.clear();
     resetHostTimerSpeed();
   } else {
@@ -1159,7 +1344,9 @@ document.getElementById('hostCheatsEnabledCheckbox')?.addEventListener('change',
   }
   flash(hostCheatsEnabled
     ? 'Uitgebreide hostmodus ingeschakeld.'
-    : 'Uitgebreide hostmodus uitgeschakeld.');
+    : cancelledStreamerBotRequests > 0
+      ? `Uitgebreide hostmodus uitgeschakeld; ${cancelledStreamerBotRequests} uitgestelde Streamer.bot-hostactie(s) geannuleerd.`
+      : 'Uitgebreide hostmodus uitgeschakeld.');
 });
 
 document.getElementById('hostCheatAddScore')?.addEventListener('click', () => {
@@ -1345,15 +1532,24 @@ function resetHostTimerSpeed(nextPlayer = null) {
 }
 
 function activateHostTimerSpeed(player) {
-  hostTimerSpeed = pendingHostTimerSpeeds.get(player) ?? 1;
-  pendingHostTimerSpeeds.delete(player);
+  thinkingTimerActivationId++;
+  const stackedSpeeds = pendingHostTimerSpeedStacks.get(player);
+  if (stackedSpeeds?.length) {
+    hostTimerSpeed = stackedSpeeds.shift();
+    if (stackedSpeeds.length === 0) {
+      pendingHostTimerSpeedStacks.delete(player);
+    }
+  } else {
+    hostTimerSpeed = pendingHostTimerSpeeds.get(player) ?? 1;
+    pendingHostTimerSpeeds.delete(player);
+  }
   thinkingTimerTickProgress = 0;
   thinkingTimerPlayer = player;
   setLoopSFXPlaybackRate('timer', hostTimerSpeed);
   renderHostCheatControls();
 }
 
-function stopThinkingCountdownTimer(playEndSound = false) {
+function stopThinkingCountdownTimer(playEndSound = false, flushPendingActions = true) {
   if (thinkingTimerInterval) {
     clearInterval(thinkingTimerInterval);
     thinkingTimerInterval = null;
@@ -1364,6 +1560,10 @@ function stopThinkingCountdownTimer(playEndSound = false) {
 
   if (playEndSound && typeof playSFX === 'function') {
     playSFX('SFX/klokeind.mp3');
+  }
+
+  if (flushPendingActions) {
+    flushPendingStreamerBotHostRequests();
   }
 }
 
@@ -1381,10 +1581,11 @@ function startThinkingCountdownTimer(options = {}) {
     return false;
   }
 
-  stopThinkingCountdownTimer(false);
+  stopThinkingCountdownTimer(false, false);
 
   const initialPlayer = getActivePlayer();
   if (!initialPlayer) {
+    flushPendingStreamerBotHostRequests();
     return false;
   }
 
@@ -1408,6 +1609,7 @@ function startThinkingCountdownTimer(options = {}) {
     if (activePlayer !== thinkingTimerPlayer) {
       activateHostTimerSpeed(activePlayer);
       activateHostAnswerMultiplier(activePlayer, getHostQuestionReference());
+      flushPendingStreamerBotHostRequests();
     }
     thinkingTimerTickProgress += hostTimerSpeed;
     if (thinkingTimerTickProgress < 2) return;
@@ -1420,14 +1622,19 @@ function startThinkingCountdownTimer(options = {}) {
     }
 
     if (activePlayer.seconds <= 0) {
-      stopThinkingCountdownTimer(false);
+      stopThinkingCountdownTimer(false, false);
 
-      if (typeof onTimeout === 'function') {
-        onTimeout(activePlayer);
+      try {
+        if (typeof onTimeout === 'function') {
+          onTimeout(activePlayer);
+        }
+      } finally {
+        flushPendingStreamerBotHostRequests();
       }
     }
   }, 500);
 
+  flushPendingStreamerBotHostRequests();
   renderHostCheatControls();
   return true;
 }
@@ -1685,8 +1892,14 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
   const photoInputs = Array.from(document.querySelectorAll('.playerPhoto')).filter((_, i) => i < playerCountSelect);
   
   startSeconds = parseInt(document.getElementById('startSeconds').value)||60;
+  pendingStreamerBotHostRequests.length = 0;
+  recentStreamerBotHostRequests.length = 0;
+  consumedStreamerBotStackActionWindows.clear();
+  notifyStreamerBotRequestListsUpdated();
   pendingHostTimerSpeeds.clear();
+  pendingHostTimerSpeedStacks.clear();
   pendingHostAnswerMultipliers.clear();
+  pendingHostAnswerMultiplierStacks.clear();
   activeHostAnswerMultipliers.clear();
 
   
@@ -1752,8 +1965,14 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
 
 document.getElementById('resetBtn').addEventListener('click', ()=>{
   window.dispatchEvent(new Event('slimstemens:game-reset'));
+  pendingStreamerBotHostRequests.length = 0;
+  recentStreamerBotHostRequests.length = 0;
+  consumedStreamerBotStackActionWindows.clear();
+  notifyStreamerBotRequestListsUpdated();
   pendingHostTimerSpeeds.clear();
+  pendingHostTimerSpeedStacks.clear();
   pendingHostAnswerMultipliers.clear();
+  pendingHostAnswerMultiplierStacks.clear();
   activeHostAnswerMultipliers.clear();
   players = [];
   renderPlayers();

@@ -39,7 +39,7 @@ Je kunt vragenlijsten rechtstreeks in het dashboard laden of maken met de **Cust
 In de Electron-versie kun je de Streamer.bot-integratie gebruiken om hostacties vanuit Streamer.bot uit te voeren:
 
 1. Schakel in Streamer.bot de WebSocket Server in.
-2. Start het spel in de Electron-app en schakel in het hostdashboard **Uitgebreide hostmodus** en **Streamer.bot-integratie** in.
+2. Start het spel en schakel in het hostdashboard **Uitgebreide hostmodus** en **Streamer.bot-integratie** in.
 3. Vul het WebSocket-adres van Streamer.bot in. Standaard is dat `ws://127.0.0.1:8080/`.
 4. Laat via Streamer.bot een custom event met de naam `HostCheat` één van de acties hieronder versturen:
 
@@ -54,7 +54,8 @@ In de Electron-versie kun je de Streamer.bot-integratie gebruiken om hostacties 
 | `doubleAnswerPoints` | Verdubbel de punten voor de eerstvolgende vraag/beurt van een kandidaat. | `playerIndex` of `playerName` |
 | `revealAnswer` | Onthul een willekeurig antwoord in de huidige vraag. | Geen |
 | `setQuizName` | Wijzig de quiznaam vóór en na het logo. | `titlePrefix`, `titleSuffix` |
-| `swapPlayers` | Wissel de scores van twee kandidaten. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
+| `swapPlayers` | Wissel twee kandidaten van stoel en wissel elkaars score. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
+| `swapPlayersKeepScores` | Wissel twee kandidaten van stoel met behoud van hun eigen score. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
 
 ## Foto's
 |  |  |  |

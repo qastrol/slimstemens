@@ -462,7 +462,8 @@ sendPuzzelDisplayUpdate('scene-round-puzzel-active', {
   puzzelLinks: puzzel.links.map(link => ({
     link: link.link,
     found: puzzel.foundLinks.includes(link),
-    timeGain: 30
+    timeGain: 30,
+    points: link.points ?? 30
   }))
 });
 
@@ -479,6 +480,7 @@ function markPuzzelLink(linkName) {
 
   const gained = applyHostAnswerPoints(players[activePlayerIndex], 30, puzzel);
   players[activePlayerIndex].seconds += gained;
+  foundLink.points = gained;
   flash(`${players[activePlayerIndex].name} juist! Verband gevonden: "${linkName}" (+${gained}s)`);
   if (typeof playSFX === 'function') playSFX('SFX/goed.mp3');
 

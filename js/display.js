@@ -2260,7 +2260,7 @@ function renderOpenDeurVraag(data) {
 
     
     container.innerHTML = answers.map(a => {
-        const points = data.currentQuestion.timeGain || 20;
+        const points = a.points ?? data.currentQuestion.timeGain ?? 20;
         const isBlurred = !a.isAnswered && !data.isAllAnswersVisible;
         
         return `
@@ -2532,7 +2532,7 @@ function handlePuzzelDisplayUpdate(data) {
                     .map((link, index) => {
                         
                         const displayText = link.link;
-                        const points = link.timeGain || 30;
+                        const points = link.points ?? link.timeGain ?? 30;
 
                         return `
                           <div class="puzzel-link-line${link.found ? ' found' : ' unguessed'} ${link.found ? `found-link-${index}` : ''}">
@@ -2853,7 +2853,7 @@ function handleGalerijDisplayUpdate(data) {
           const found = a.found || a.isFound || false;
           const revealed = data.showFoundAnswers || found;
           const displayText = a.text;
-          const points = a.points || maxPoints;
+          const points = a.points ?? maxPoints;
 
           return `
             <div class="answer-line ${found ? 'found' : 'unfound'}">
@@ -3241,7 +3241,10 @@ function renderGalerijActiveScore(data) {
               ? !!(answer.isFound || answer.found)
               : false;
             const isVisible = found || revealAllAnswers;
-            const pointsText = found ? `${deductionSeconds}` : '';
+            const points = typeof answer === 'object' && answer !== null
+              ? answer.points ?? deductionSeconds
+              : deductionSeconds;
+            const pointsText = found ? `${points}` : '';
             
             
             return `
@@ -4304,10 +4307,13 @@ function handleFinaleViewChange(data) {
         answersContainer.innerHTML = data.answers.map((answer, i) => {
           const text = typeof answer === 'string' ? answer : (answer.answer || answer.text || '');
           const found = true; // Altijd als gevonden tonen bij laatste vraag perspectief
+          const points = typeof answer === 'object' && answer !== null
+            ? answer.points ?? deductionSeconds
+            : deductionSeconds;
           
           return `
             <div class="collectief-answer-line found" data-index="${i}">
-              <div class="collectief-answer-points"><span class="score-oval-face">${deductionSeconds}</span></div>
+              <div class="collectief-answer-points"><span class="score-oval-face">${points}</span></div>
               <div class="collectief-answer-text">
                 ${text}
               </div>

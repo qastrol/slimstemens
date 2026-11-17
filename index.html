@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>De Slimste Mens - Dashboard</title>
   <link rel="stylesheet" href="css/fonts.css" />
-  <link rel="stylesheet" href="css/index.css" />
+  <link rel="stylesheet" href="css/index.css?v=3" />
   <style>
   </style>
 </head>
@@ -85,7 +85,7 @@
         <div id="streamerBotOption" class="streamerbot-option" hidden>
           <label>
             <input type="checkbox" id="streamerBotEnabled" />
-            Streamer.bot-integratie (alleen Electron)
+            Streamer.bot-integratie
           </label>
           <div id="streamerBotAddressField" style="display:none;margin-top:8px;">
             <label for="streamerBotUrl">Streamer.bot WebSocket-adres</label>
@@ -457,7 +457,20 @@
             <div id="streamerBotStatus" class="small muted streamerbot-status" role="status" aria-live="polite" hidden>
               Streamer.bot: niet ingeschakeld.
             </div>
-            <div id="hostCheatExtensionActions" class="button-row" aria-label="Extra hostfuncties"></div>
+            <div id="streamerBotCommandHistory" class="streamerbot-command-history" hidden>
+              <section class="streamerbot-command-section" aria-labelledby="streamerBotPendingHeading">
+                <h5 id="streamerBotPendingHeading">Wachtrij (<span id="streamerBotPendingCount">0</span>)</h5>
+                <ol id="streamerBotPendingList" class="streamerbot-command-list" aria-live="polite">
+                  <li class="streamerbot-command-empty">Geen opdrachten in de wachtrij.</li>
+                </ol>
+              </section>
+              <section class="streamerbot-command-section" aria-labelledby="streamerBotRecentHeading">
+                <h5 id="streamerBotRecentHeading">Recent uitgevoerd</h5>
+                <ol id="streamerBotRecentList" class="streamerbot-command-list" aria-live="polite">
+                  <li class="streamerbot-command-empty">Nog geen opdrachten uitgevoerd.</li>
+                </ol>
+              </section>
+            </div>
           </div>
         </section>
 
@@ -512,15 +525,15 @@
   <script src="node_modules/jszip/dist/jszip.min.js"></script>
   <script src="js/config-manager.js"></script>
   <script src="js/questions/vragen-369.js"></script>
-  <script src="js/rounds/round-3-6-9.js"></script>
+  <script src="js/rounds/round-3-6-9.js?v=2"></script>
   <script src="js/questions/vragen-opendeur.js"></script>
   <script src="js/rounds/round-opendeur.js"></script>
   <script src="js/questions/vragen-puzzel.js"></script>
   <script src="js/rounds/round-puzzel.js"></script>
   <script src="js/questions/vragen-galerij.js"></script>
   <script src="js/rounds/round-galerij.js"></script>
-  <script src="js/core.js"></script>
-  <script src="js/streamerbot-integration.js"></script>
+  <script src="js/core.js?v=3"></script>
+  <script src="js/streamerbot-integration.js?v=5"></script>
   <script src="js/questions/vragen-collectiefgeheugen.js"></script>
   <script src="js/rounds/round-collectiefgeheugen.js"></script>
   <script src="js/questions/vragen-finale.js"></script>
@@ -1347,8 +1360,22 @@
 
         const hostCheatsCheckbox = document.getElementById('hostCheatsEnabledCheckbox');
         if (hostCheatsCheckbox) {
-          hostCheatsCheckbox.checked = config.settings.hostCheats?.enabled === true;
+          const forceStreamerBot = config.settings.hostCheats?.forceStreamerBot === true;
+          hostCheatsCheckbox.checked =
+            config.settings.hostCheats?.enabled === true || forceStreamerBot;
           hostCheatsCheckbox.dispatchEvent(new Event('change'));
+
+          const streamerBotUrlInput = document.getElementById('streamerBotUrl');
+          const streamerBotUrl = config.settings.hostCheats?.streamerBotUrl;
+          if (streamerBotUrlInput && typeof streamerBotUrl === 'string' && streamerBotUrl.trim()) {
+            streamerBotUrlInput.value = streamerBotUrl.trim();
+          }
+
+          const streamerBotCheckbox = document.getElementById('streamerBotEnabled');
+          if (forceStreamerBot && streamerBotCheckbox && !streamerBotCheckbox.disabled) {
+            streamerBotCheckbox.checked = true;
+            streamerBotCheckbox.dispatchEvent(new Event('change'));
+          }
         }
 
         // Bumpers instelling

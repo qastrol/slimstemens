@@ -1,12 +1,27 @@
 (() => {
-  const desktopBridge = window.slimstemensDesktopBridge;
   const hostCheatsCheckbox = document.getElementById('hostCheatsEnabledCheckbox');
   const integrationOption = document.getElementById('streamerBotOption');
   const enabledCheckbox = document.getElementById('streamerBotEnabled');
   const addressField = document.getElementById('streamerBotAddressField');
   const urlInput = document.getElementById('streamerBotUrl');
   const status = document.getElementById('streamerBotStatus');
+  const commandHistory = document.getElementById('streamerBotCommandHistory');
+  const pendingCommandCount = document.getElementById('streamerBotPendingCount');
+  const pendingCommandList = document.getElementById('streamerBotPendingList');
+  const recentCommandList = document.getElementById('streamerBotRecentList');
   const subscriptionId = 'de-slimste-mens-host';
+  const hostActionLabels = {
+    addScore: 'Score verhogen',
+    subtractScore: 'Score verlagen',
+    giveTurn: 'Beurt geven',
+    speedUpTimer: 'Timer versnellen',
+    slowDownTimer: 'Timer vertragen',
+    doubleAnswerPoints: 'Punten verdubbelen',
+    revealAnswer: 'Antwoord onthullen',
+    setQuizName: 'Quiznaam wijzigen',
+    swapPlayers: 'Spelers wisselen (met score)',
+    swapPlayersKeepScores: 'Spelers wisselen (eigen score behouden)'
+  };
 
   if (!integrationOption || !enabledCheckbox || !addressField || !urlInput || !status || !hostCheatsCheckbox) return;
 
@@ -16,7 +31,79 @@
 
   function setStatus(message) {
     status.textContent = message;
-    status.hidden = !enabledCheckbox.checked || !hostCheatsCheckbox.checked || !desktopBridge;
+    status.hidden = !enabledCheckbox.checked || !hostCheatsCheckbox.checked;
+  }
+
+  function renderCommandList(list, entries, emptyMessage, isRecent) {
+    if (!list) return;
+    list.textContent = '';
+    if (!entries.length) {
+      const emptyItem = document.createElement('li');
+      emptyItem.className = 'streamerbot-command-empty';
+      emptyItem.textContent = emptyMessage;
+      list.appendChild(emptyItem);
+      return;
+    }
+
+    entries.forEach((entry, index) => {
+      const request = isRecent ? entry.request : entry;
+      const args = request?.arguments && typeof request.arguments === 'object'
+        ? request.arguments
+        : {};
+      const donationName = typeof args.donationName === 'string' && args.donationName.trim()
+        ? args.donationName.trim()
+        : 'onbekend';
+      const operation = typeof args.operation === 'string' ? args.operation : '';
+      const actionLabel = hostActionLabels[operation] || operation || 'Onbekende actie';
+      const playerName = [args.playerName, args.otherPlayerName]
+        .filter(name => typeof name === 'string' && name.trim())
+        .map(name => name.trim())
+        .join(' en ');
+
+      const item = document.createElement('li');
+      item.className = 'streamerbot-command-entry';
+      const donor = document.createElement('strong');
+      donor.textContent = donationName;
+      const action = document.createElement('span');
+      action.textContent = playerName ? `${actionLabel} — ${playerName}` : actionLabel;
+      item.append(donor, action);
+
+      if (!isRecent && operation === 'revealAnswer') {
+        const startButton = document.createElement('button');
+        startButton.type = 'button';
+        startButton.className = 'streamerbot-command-start';
+        startButton.dataset.streamerbotQueueIndex = String(index);
+        startButton.textContent = 'Start';
+        item.appendChild(startButton);
+      }
+
+      if (isRecent && Number.isFinite(entry.executedAt)) {
+        const time = document.createElement('time');
+        time.dateTime = new Date(entry.executedAt).toISOString();
+        time.textContent = new Date(entry.executedAt).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+        item.appendChild(time);
+      }
+
+      list.appendChild(item);
+    });
+  }
+
+  function updateCommandHistoryVisibility() {
+    if (commandHistory) {
+      commandHistory.hidden = !hostCheatsCheckbox.checked || !enabledCheckbox.checked;
+    }
+  }
+
+  function renderCommandHistory(event) {
+    const pending = Array.isArray(event?.detail?.pending) ? event.detail.pending : [];
+    const recent = Array.isArray(event?.detail?.recent) ? event.detail.recent : [];
+    if (pendingCommandCount) pendingCommandCount.textContent = String(pending.length);
+    renderCommandList(pendingCommandList, pending, 'Geen opdrachten in de wachtrij.', false);
+    renderCommandList(recentCommandList, recent, 'Nog geen opdrachten uitgevoerd.', true);
+    updateCommandHistoryVisibility();
   }
 
   function clearReconnect() {
@@ -36,12 +123,13 @@
   }
 
   function isIntegrationAvailable() {
-    return !!desktopBridge && hostCheatsCheckbox.checked;
+    return hostCheatsCheckbox.checked;
   }
 
   function updateAvailability() {
     const available = isIntegrationAvailable();
-    integrationOption.hidden = !desktopBridge;
+    updateCommandHistoryVisibility();
+    integrationOption.hidden = false;
     enabledCheckbox.disabled = !available;
     addressField.style.display = available && enabledCheckbox.checked ? 'block' : 'none';
     if (!available) {
@@ -69,19 +157,51 @@
       return;
     }
 
-    if (message?.status === 'ok' || message?.event?.source === null) return;
-    const request = message?.event?.type === 'Custom'
+    if (message?.id === subscriptionId && typeof message.status === 'string') {
+      if (message.status === 'ok') {
+        setStatus('Streamer.bot: verbonden; Custom-events geabonneerd.');
+      } else {
+        setStatus(`Streamer.bot: abonnement mislukt (${message.error || message.status}).`);
+      }
+      return;
+    }
+
+    if (message?.status === 'ok' ||
+        (message?.event?.source === null && message?.event?.type !== 'Custom')) return;
+    let request = message?.event?.type === 'Custom'
       ? message.data
-      : message?.data?.name
+      : message?.data?.name || typeof message?.data === 'string'
         ? message.data
         : message;
-    if (request?.name !== 'HostCheat') return;
+    if (typeof request === 'string') {
+      try {
+        request = JSON.parse(request);
+      } catch {
+        setStatus('Streamer.bot: Custom-event ontvangen met ongeldige JSON-data.');
+        return;
+      }
+    }
+    if (request?.name !== 'HostCheat' && request?.data?.name === 'HostCheat') {
+      request = request.data;
+    }
+    if (request?.name !== 'HostCheat') {
+      const payloadShape = request && typeof request === 'object'
+        ? `${typeof request.name === 'string' ? `name=${request.name}; ` : ''}keys: ${Object.keys(request).join(', ') || 'leeg'}`
+        : typeof request;
+      console.warn('Streamer.bot-bericht bevat geen HostCheat-opdracht:', payloadShape);
+      setStatus(`Streamer.bot: bericht ontvangen, maar geen HostCheat-opdracht (${payloadShape}).`);
+      return;
+    }
 
     try {
       if (!isIntegrationAvailable() || !enabledCheckbox.checked) {
         throw new Error('De Streamer.bot-integratie is uitgeschakeld.');
       }
       const executed = window.executeStreamerBotHostRequest(request);
+      if (executed === 'queued') {
+        setStatus('Streamer.bot: opdracht wacht op het juiste uitvoermoment.');
+        return;
+      }
       if (!executed) {
         setStatus(`Opdracht niet uitgevoerd: ${request.arguments?.operation || 'onbekende actie'}.`);
         return;
@@ -119,9 +239,9 @@
           connection.send(JSON.stringify({
             request: 'Subscribe',
             id: subscriptionId,
-            events: { general: ['Custom'] }
+            events: { General: ['Custom'] }
           }));
-          setStatus('Streamer.bot: verbonden; wacht op hostopdracht.');
+          setStatus('Streamer.bot: verbonden; abonnement bevestigen…');
         } catch (error) {
           console.error('Streamer.bot Custom-events konden niet worden aangevraagd:', error);
           setStatus(`Streamer.bot: abonneren mislukt: ${error.message || error}`);
@@ -146,6 +266,7 @@
   }
 
   enabledCheckbox.addEventListener('change', () => {
+    updateCommandHistoryVisibility();
     addressField.style.display = isIntegrationAvailable() && enabledCheckbox.checked ? 'block' : 'none';
     if (enabledCheckbox.checked && isIntegrationAvailable() && gameStarted) {
       connect();
@@ -166,6 +287,33 @@
   });
 
   hostCheatsCheckbox.addEventListener('change', updateAvailability);
+  window.addEventListener('slimstemens:streamerbot-request-lists-updated', renderCommandHistory);
+  pendingCommandList?.addEventListener('click', event => {
+    const button = event.target?.closest?.('[data-streamerbot-queue-index]');
+    if (!button || !pendingCommandList.contains(button)) return;
+
+    try {
+      const executeQueuedRequest = window.executeQueuedStreamerBotHostRequest;
+      if (typeof executeQueuedRequest !== 'function') {
+        throw new Error('Handmatig starten van wachtrijopdrachten is niet beschikbaar.');
+      }
+      const result = executeQueuedRequest(Number(button.dataset.streamerbotQueueIndex));
+      if (result === true) {
+        setStatus('Streamer.bot: antwoord onthuld; opdracht uitgevoerd.');
+      } else if (result === 'unavailable') {
+        setStatus('Streamer.bot: antwoord kan nu niet worden onthuld; opdracht blijft in de wachtrij.');
+      }
+    } catch (error) {
+      console.error('Handmatige Streamer.bot-opdracht mislukt:', error);
+      setStatus(`Opdracht mislukt: ${error.message || error}`);
+    }
+  });
+  renderCommandHistory({ detail: { pending: [], recent: [] } });
+  window.addEventListener('slimstemens:streamerbot-host-requests-applied', event => {
+    if (!enabledCheckbox.checked) return;
+    const { appliedCount, totalCount } = event.detail || {};
+    setStatus(`Streamer.bot: ${appliedCount || 0} van ${totalCount || 0} uitgestelde opdracht(en) uitgevoerd.`);
+  });
   window.addEventListener('slimstemens:game-started', () => {
     gameStarted = true;
     if (enabledCheckbox.checked && isIntegrationAvailable()) connect();

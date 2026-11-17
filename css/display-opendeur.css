@@ -511,6 +511,10 @@
     radial-gradient(circle at center, rgba(255, 255, 255, 0.02) 0%, rgba(0, 0, 0, 0.06) 100%);
 }
 
+#vragenstellersContainer .vragensteller-box.hide-name-during-selection .vragensteller-thumb-overlay {
+  background: none;
+}
+
 #vragenstellersContainer .vragensteller-thumb-overlay::after {
   content: '';
   position: absolute;

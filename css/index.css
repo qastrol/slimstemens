@@ -425,6 +425,64 @@ button {
   display: none;
 }
 
+.streamerbot-command-history {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.streamerbot-command-history[hidden] {
+  display: none;
+}
+
+.streamerbot-command-section {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid rgba(148, 163, 184, .25);
+  border-radius: 6px;
+  background: rgba(7, 17, 38, .35);
+}
+
+.streamerbot-command-section h5 {
+  margin: 0 0 6px;
+  font-size: .9em;
+}
+
+.streamerbot-command-list {
+  max-height: 132px;
+  margin: 0;
+  padding-left: 22px;
+  overflow-y: auto;
+}
+
+.streamerbot-command-list li {
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.streamerbot-command-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.streamerbot-command-entry time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: .85em;
+}
+
+.streamerbot-command-start {
+  margin-left: auto;
+  padding: 3px 8px;
+}
+
+.streamerbot-command-empty {
+  color: var(--muted);
+}
+
 @media (min-width: 901px) {
   .host-cheat-quiz-row,
   .host-cheat-swap-row {

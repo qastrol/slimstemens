@@ -387,7 +387,8 @@ function markFinaleAnswer(answerIndex) {
     
     currentQuestion.foundAnswers.push({
         answer: answerText,
-        finderIndex: activePlayerIndex
+        finderIndex: activePlayerIndex,
+        points: deduction
     });
 
     flash(`GOED! ${activePlayer.name} heeft ${timeGained}s gebruikt. ${opponent.name}: -${deduction}s.`, 'right');
@@ -625,11 +626,15 @@ function showFinaleLastQuestion() {
     
     // Haal de laatste vraag op en markeer ALLE antwoorden als gevonden
     const currentQuestion = perRoundState.finale.currentQuestion;
-    const allAnswersRevealed = currentQuestion ? currentQuestion.answers.map(ans => ({
-        answer: ans,
-        isFound: true,  // Alle antwoorden als gevonden markeren
-        finderName: ''  // Geen finder tonen
-    })) : [];
+    const allAnswersRevealed = currentQuestion ? currentQuestion.answers.map(ans => {
+        const found = currentQuestion.foundAnswers.find(answer => answer.answer === ans);
+        return {
+            answer: ans,
+            isFound: true,
+            finderName: '',
+            points: found?.points ?? FINALE_POINTS_DEDUCTION
+        };
+    }) : [];
     
     const finalePlayers = perRoundState.finale.endGameState.players || players;
     const winner = perRoundState.finale.endGameState.winner;
@@ -901,7 +906,8 @@ function sendFinaleDisplayUpdate(action, scene, extraData = {}) {
         return {
             answer: ans,
             isFound: !!found,
-            finderName: finderName
+            finderName: finderName,
+            points: found?.points ?? FINALE_POINTS_DEDUCTION
         };
     }) : [];
 
