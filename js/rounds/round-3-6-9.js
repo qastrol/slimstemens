@@ -7,6 +7,8 @@ let klok369TimerInterval = null;
 let klok369ElapsedSeconds = 0;
 let klok369IsPlaying = false;
 let klok369ErrorCount = 0;
+let threeSixNineAnswerRefreshInterval = null;
+let threeSixNineAnswerRefreshToken = 0;
 
 function klok369_startLoop() {
   // Stop bestaande loop eerst
@@ -92,6 +94,8 @@ function klok369_resetErrorCount() {
 
 
 function setupThreeSixNineRound() {
+  stopThreeSixNineAnswerRefresh();
+
   // Reset klok state bij start van ronde
   klok369_stopLoop();
   klok369_resetTimer();
@@ -370,8 +374,18 @@ async function evaluateThreeSixNineExpression(expression, apiResponses) {
 
 async function resolveThreeSixNineAnswer(value, apiResponses) {
   if (typeof value !== 'string') return value;
-  const match = /^\{\{([\s\S]*)\}\}$/.exec(value.trim());
-  return match ? evaluateThreeSixNineExpression(match[1], apiResponses) : value;
+  const expressionPattern = /\{\{([\s\S]*?)\}\}/g;
+  let match;
+  let lastIndex = 0;
+  let resolvedValue = '';
+
+  while ((match = expressionPattern.exec(value)) !== null) {
+    resolvedValue += value.slice(lastIndex, match.index);
+    resolvedValue += await evaluateThreeSixNineExpression(match[1], apiResponses);
+    lastIndex = expressionPattern.lastIndex;
+  }
+
+  return lastIndex ? resolvedValue + value.slice(lastIndex) : value;
 }
 
 async function resolveThreeSixNineQuestion(question) {
@@ -385,70 +399,39 @@ async function resolveThreeSixNineQuestion(question) {
   if (typeof question.correctAnswer === 'string') {
     resolvedQuestion.correctAnswer = await resolveThreeSixNineAnswer(question.correctAnswer, apiResponses);
   }
+  if (question.options && typeof question.options === 'object' && !Array.isArray(question.options)) {
+    resolvedQuestion.options = Object.fromEntries(
+      await Promise.all(
+        Object.entries(question.options).map(async ([key, value]) => [
+          key,
+          await resolveThreeSixNineAnswer(value, apiResponses)
+        ])
+      )
+    );
+  }
   return resolvedQuestion;
 }
 
-async function nextThreeSixNineQuestion() {
-  if (!players.length) {
-    flash('Maak eerst het spel aan met spelers');
-    return;
+function hasDynamicThreeSixNineAnswer(question) {
+  const isDynamic = (value) => typeof value === 'string' && /\{\{[\s\S]*?\}\}/.test(value);
+  return (
+    (Array.isArray(question.answers) && question.answers.some(isDynamic)) ||
+    isDynamic(question.correctAnswer) ||
+    (question.options && Object.values(question.options).some(isDynamic))
+  );
+}
+
+function stopThreeSixNineAnswerRefresh() {
+  if (threeSixNineAnswerRefreshInterval) {
+    clearInterval(threeSixNineAnswerRefreshInterval);
+    threeSixNineAnswerRefreshInterval = null;
   }
+  threeSixNineAnswerRefreshToken += 1;
+}
 
-  if (perRoundState.loadingQuestion) return;
-
-  if(currentQuestionIndex >= perRoundState.max){
-    flash('Einde van de 3-6-9 ronde!');
-    currentQuestionEl.innerHTML = '<em>Ronde afgelopen.</em>';
-    perRoundState.currentQuestion = null;
-    const controlsEl = document.getElementById('roundControls');
-    if (controlsEl) {
-      controlsEl.innerHTML = '';
-    }
-    window.updatePerspectiveMenu?.();
-    if (typeof markCurrentRoundComplete === 'function') {
-      markCurrentRoundComplete();
-    }
-
-    sendDisplayUpdate({
-      type: 'update',
-      currentRoundName: 'threeSixNine',
-      currentQuestionDisplay: null
-    });
-    return;
-  }
-
-  const sourceQuestion = perRoundState.questions[currentQuestionIndex] || { text: 'Placeholdervraag', answers: [], type: 'classic' };
-  let q;
-  perRoundState.loadingQuestion = true;
-  const controlsEl = document.getElementById('roundControls');
-  if (controlsEl) {
-    controlsEl.querySelectorAll('button').forEach((button) => {
-      button.disabled = true;
-    });
-  }
-  try {
-    q = await resolveThreeSixNineQuestion(sourceQuestion);
-  } catch (error) {
-    perRoundState.loadingQuestion = false;
-    renderThreeSixNineControls();
-    flash(`Dynamisch antwoord kon niet worden berekend: ${error.message}`, 'wrong');
-    return;
-  }
-  perRoundState.loadingQuestion = false;
-  perRoundState.currentQuestion = q; 
-  currentQuestionIndex++;
-
-  if (currentQuestionIndex === 1 && typeof hidePresenterScript === 'function') {
-    hidePresenterScript();
-  }
-
-  const activePlayerName = players[activePlayerIndex]?.name || '-';
-  const questionMedia = getThreeSixNineMediaUrls(q);
-
-  // Render vraag gebaseerd op type
-  let questionHTML = `<strong>Vraag ${currentQuestionIndex} (3-6-9)</strong>`;
+function renderThreeSixNineQuestionDetails(q) {
   const qType = q.type || 'classic';
-
+  let questionHTML = `<strong>Vraag ${currentQuestionIndex} (3-6-9)</strong>`;
   questionHTML += `<div>${q.text}</div>`;
 
   if (qType === 'multiple-choice' && q.options) {
@@ -488,6 +471,141 @@ async function nextThreeSixNineQuestion() {
   }
 
   currentQuestionEl.innerHTML = questionHTML;
+}
+
+function sendThreeSixNineQuestionUpdate(q) {
+  const questionMedia = getThreeSixNineMediaUrls(q);
+  sendDisplayUpdate({
+    type: 'update',
+    currentRoundName: 'threeSixNine',
+    questionType: q.type || 'classic',
+    currentQuestionDisplay: q.text,
+    currentQuestionIndex,
+    maxQuestions: perRoundState.max,
+    activePlayer: players[activePlayerIndex]?.name || '-',
+    activeIndex: activePlayerIndex,
+    hasQuestionPhoto: !!questionMedia.photoUrl,
+    hasQuestionAudio: !!questionMedia.audioUrl,
+    hasQuestionVideo: !!questionMedia.videoUrl,
+    questionPhotoUrl: questionMedia.photoUrl,
+    questionAudioUrl: questionMedia.audioUrl,
+    questionVideoUrl: questionMedia.videoUrl,
+    media: getThreeSixNineMediaItems(q),
+    ...(window.slimstemensDesktopBridge && {
+      preloadMedia: currentQuestionIndex < perRoundState.max && perRoundState.questions[currentQuestionIndex]
+        ? getThreeSixNineMediaItems(perRoundState.questions[currentQuestionIndex])
+        : []
+    }),
+    activeMediaIndex: perRoundState.mediaQuestionPhotoIndex,
+    photoMediaIndex: perRoundState.mediaQuestionPhotoIndex,
+    photoVisible: !!perRoundState.mediaQuestionPhotoVisible,
+    options: q.options,
+    players
+  });
+}
+
+function scheduleThreeSixNineAnswerRefresh(sourceQuestion, questionNumber) {
+  stopThreeSixNineAnswerRefresh();
+  if (!hasDynamicThreeSixNineAnswer(sourceQuestion)) return;
+
+  const refreshToken = threeSixNineAnswerRefreshToken;
+  let isRefreshing = false;
+  const refresh = async () => {
+    const isCurrentQuestion = () =>
+      refreshToken === threeSixNineAnswerRefreshToken &&
+      roundRunning &&
+      perRoundState.round === 'threeSixNine' &&
+      currentQuestionIndex === questionNumber &&
+      !!perRoundState.currentQuestion;
+    if (!isCurrentQuestion()) {
+      stopThreeSixNineAnswerRefresh();
+      return;
+    }
+    if (isRefreshing) return;
+
+    isRefreshing = true;
+    try {
+      const refreshedQuestion = await resolveThreeSixNineQuestion(sourceQuestion);
+      if (isCurrentQuestion()) {
+        perRoundState.currentQuestion = refreshedQuestion;
+        renderThreeSixNineQuestionDetails(refreshedQuestion);
+        if (refreshedQuestion.options && hasDynamicThreeSixNineAnswer({ options: sourceQuestion.options })) {
+          sendThreeSixNineQuestionUpdate(refreshedQuestion);
+        }
+      }
+    } catch (error) {
+      if (isCurrentQuestion()) {
+        flash(`Dynamisch antwoord kon niet worden ververst: ${error.message}`, 'wrong');
+      }
+    } finally {
+      isRefreshing = false;
+    }
+  };
+
+  threeSixNineAnswerRefreshInterval = setInterval(refresh, 10000);
+}
+
+async function nextThreeSixNineQuestion() {
+  if (!players.length) {
+    flash('Maak eerst het spel aan met spelers');
+    return;
+  }
+
+  if (perRoundState.loadingQuestion) return;
+
+  stopThreeSixNineAnswerRefresh();
+
+  if(currentQuestionIndex >= perRoundState.max){
+    flash('Einde van de 3-6-9 ronde!');
+    currentQuestionEl.innerHTML = '<em>Ronde afgelopen.</em>';
+    perRoundState.currentQuestion = null;
+    const controlsEl = document.getElementById('roundControls');
+    if (controlsEl) {
+      controlsEl.innerHTML = '';
+    }
+    window.updatePerspectiveMenu?.();
+    if (typeof markCurrentRoundComplete === 'function') {
+      markCurrentRoundComplete();
+    }
+
+    sendDisplayUpdate({
+      type: 'update',
+      currentRoundName: 'threeSixNine',
+      currentQuestionDisplay: null
+    });
+    return;
+  }
+
+  const sourceQuestion = perRoundState.questions[currentQuestionIndex] || { text: 'Placeholdervraag', answers: [], type: 'classic' };
+  let q;
+  perRoundState.loadingQuestion = true;
+  const controlsEl = document.getElementById('roundControls');
+  if (controlsEl) {
+    controlsEl.querySelectorAll('button').forEach((button) => {
+      button.disabled = true;
+    });
+  }
+  try {
+    q = await resolveThreeSixNineQuestion(sourceQuestion);
+  } catch (error) {
+    perRoundState.loadingQuestion = false;
+    renderThreeSixNineControls();
+    flash(`Dynamisch antwoord kon niet worden berekend: ${error.message}`, 'wrong');
+    if (perRoundState.currentQuestion && currentQuestionIndex > 0) {
+      scheduleThreeSixNineAnswerRefresh(perRoundState.questions[currentQuestionIndex - 1], currentQuestionIndex);
+    }
+    return;
+  }
+  perRoundState.loadingQuestion = false;
+  perRoundState.currentQuestion = q; 
+  currentQuestionIndex++;
+
+  if (currentQuestionIndex === 1 && typeof hidePresenterScript === 'function') {
+    hidePresenterScript();
+  }
+
+  const qType = q.type || 'classic';
+  renderThreeSixNineQuestionDetails(q);
 
   perRoundState.currentIsBonus = (currentQuestionIndex % 3 === 0);
   perRoundState.originalPlayer = activePlayerIndex;
@@ -508,33 +626,8 @@ async function nextThreeSixNineQuestion() {
   // Render controls voor dit vraagtype
   renderThreeSixNineControls();
 
-  sendDisplayUpdate({
-    type: 'update',
-    currentRoundName: 'threeSixNine',
-    questionType: qType,
-    currentQuestionDisplay: q.text,
-    currentQuestionIndex: currentQuestionIndex,
-    maxQuestions: perRoundState.max,
-    activePlayer: activePlayerName,
-    activeIndex: activePlayerIndex,
-    hasQuestionPhoto: !!questionMedia.photoUrl,
-    hasQuestionAudio: !!questionMedia.audioUrl,
-    hasQuestionVideo: !!questionMedia.videoUrl,
-    questionPhotoUrl: questionMedia.photoUrl,
-    questionAudioUrl: questionMedia.audioUrl,
-    questionVideoUrl: questionMedia.videoUrl,
-    media: getThreeSixNineMediaItems(q),
-    ...(window.slimstemensDesktopBridge && {
-      preloadMedia: currentQuestionIndex < perRoundState.max && perRoundState.questions[currentQuestionIndex]
-        ? getThreeSixNineMediaItems(perRoundState.questions[currentQuestionIndex])
-        : []
-    }),
-    activeMediaIndex: 0,
-    photoMediaIndex: 0,
-    photoVisible: false,
-    options: q.options,
-    players
-  });
+  sendThreeSixNineQuestionUpdate(q);
+  scheduleThreeSixNineAnswerRefresh(sourceQuestion, currentQuestionIndex);
 
 }
 
