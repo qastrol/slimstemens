@@ -349,7 +349,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center">
           <div>
             <div class="small">Huidige ronde</div>
-            <div id="currentRound" class="big">—</div>
+            <div id="currentRound" class="big">-</div>
             <div class="small">Spelers: <span id="playerCount">0</span></div>
           </div>
         </div>
@@ -393,7 +393,7 @@
         </div>
 
         <div class="question-area" id="currentQuestion">
-          <em>Hier verschijnt de vraag en media — (nog geen vragen geladen)</em>
+          <em>Hier verschijnt de vraag en media - (nog geen vragen geladen)</em>
         </div>
 
 
@@ -1517,7 +1517,7 @@
                   storePlayerPhotoData(index, player.photoUrl);
                   console.log(`✓ Kandidaat ${index}: foto van data-URL`);
                 } else {
-                  // Pad naar bestand — opslaan zonder fetch
+                  // Pad naar bestand - opslaan zonder fetch
                   storePlayerPhotoData(index, player.photoUrl);
                   console.log(`✓ Kandidaat ${index}: foto-pad vastgezet (${player.photoUrl})`);
                 }
@@ -2237,7 +2237,7 @@
         const isFinaleRound = currentRoundName === 'Finale';
         const finaleComplete = typeof perRoundState !== 'undefined' &&
           Boolean(perRoundState?.finale?.gameEnded && perRoundState?.finale?.endGameState);
-        const isLobby = gameCreated && currentRoundName === '—' && !finaleComplete;
+        const isLobby = gameCreated && currentRoundName === '-' && !finaleComplete;
         const supportsQuestionQuarterPerspective = [
           '3-6-9',
           'Open Deur',
@@ -2890,7 +2890,7 @@
           showingScoreboard = !showingScoreboard;
           toggleScoreboardBtn.textContent = showingScoreboard ? 'Terug naar kandidaten' : 'Toon tussenstand';
           const currentRoundName = document.getElementById('currentRound')?.textContent.trim() || '';
-          showingLobbyScoreboard = showingScoreboard && currentRoundName === '—';
+          showingLobbyScoreboard = showingScoreboard && currentRoundName === '-';
           if (lobbyStartScoreRevealBtn) {
             lobbyStartScoreRevealBtn.style.display = showingLobbyScoreboard ? 'inline-block' : 'none';
           }

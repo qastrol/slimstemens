@@ -3,7 +3,7 @@
   function sendGameState() {
     const state = {
       players,
-      round: perRoundState.round || "—",
+      round: perRoundState.round || "-",
       question: currentQuestionEl.innerText,
       activePlayer: players[activePlayerIndex]?.name || "",
     };

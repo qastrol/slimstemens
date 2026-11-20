@@ -13,6 +13,8 @@
     "clean:dist": "node -e \"const fs=require('fs'); fs.rmSync('dist',{recursive:true,force:true});\"",
     "dist:win": "npm run clean:dist && electron-builder --win nsis",
     "dist:portable": "npm run clean:dist && electron-builder --win portable",
+    "dist:portable:test": "npm run clean:dist && electron-builder --win portable -c.compression=store",
+    "dist:portable:unpacked": "npm run clean:dist && electron-builder --win --dir",
     "dist:linux": "npm run clean:dist && electron-builder --linux AppImage",
     "dist:all": "npm run clean:dist && electron-builder --win portable --linux AppImage"
   },
@@ -33,6 +35,7 @@
     "productName": "De Slimste Mens",
     "executableName": "DeSlimsteMens",
     "asar": true,
+    "compression": "normal",
     "copyright": "",
     "icon": "assets/slimstemens.ico",
     "artifactName": "DeSlimsteMens.${ext}",

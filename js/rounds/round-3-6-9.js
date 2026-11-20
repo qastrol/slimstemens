@@ -159,7 +159,6 @@ function setThreeSixNineMax(num) {
   const n = parseInt(num);
   if (!isNaN(n) && n > 0 && n <= Q_3_6_9.length) {
     defaultThreeSixNineMax = n;
-    flash(`Aantal vragen voor 3-6-9 ingesteld op ${n}`);
   } else {
     flash(`Ongeldig aantal vragen. Maximaal: ${Q_3_6_9.length}`);
   }
@@ -676,7 +675,7 @@ function markThreeSixNineAnswer(isRight) {
     currentRoundName: 'threeSixNine',
     scene: 'round-369',
     questionType: currentQuestion.type || 'classic',
-    currentQuestionDisplay: currentQuestion.text || "—",
+    currentQuestionDisplay: currentQuestion.text || "-",
     currentQuestionIndex,
     maxQuestions: perRoundState.max,
     activePlayer: players[activePlayerIndex]?.name || '-',
@@ -819,7 +818,6 @@ function toggleThreeSixNinePhoto(index = null) {
         players
     });
     
-  flash(perRoundState[visibilityKey] ? 'Foto getoond' : 'Foto verborgen');
 }
 
 // Audio afspelen

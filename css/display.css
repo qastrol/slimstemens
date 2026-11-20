@@ -184,6 +184,10 @@ body {
   background: #bd321d;
 }
 
+.scene#scene-waiting-electron {
+  background: #bd321d;
+}
+
 /*
  * Rode studioscènes: de panelnaden blijven in een eigen achtergrondlaag,
  * zodat quizinhoud en antwoordvlakken altijd boven de decoratie blijven.
@@ -192,6 +196,7 @@ body {
 .scene#scene-round-bumper,
 .scene#scene-waiting-host,
 .scene#scene-waiting-game,
+.scene#scene-waiting-electron,
 .scene#scene-standings,
 .scene#scene-lobby-standings,
 .scene#scene-round-369,
@@ -226,6 +231,7 @@ body {
 .scene#scene-round-bumper::before,
 .scene#scene-waiting-host::before,
 .scene#scene-waiting-game::before,
+.scene#scene-waiting-electron::before,
 .scene#scene-standings::before,
 .scene#scene-lobby-standings::before,
 .scene#scene-round-369::before,
@@ -267,6 +273,7 @@ body {
 .scene#scene-round-bumper::after,
 .scene#scene-waiting-host::after,
 .scene#scene-waiting-game::after,
+.scene#scene-waiting-electron::after,
 .scene#scene-standings::after,
 .scene#scene-lobby-standings::after,
 .scene#scene-round-369::after,
@@ -423,6 +430,7 @@ body {
   #scene-round-bumper,
   #scene-waiting-host,
   #scene-waiting-game,
+  #scene-waiting-electron,
   #scene-standings,
   #scene-lobby-standings,
   #scene-round-369,
@@ -3007,6 +3015,12 @@ body {
   z-index: 5;
   overflow: hidden;
   background: #080c12;
+}
+
+#collectiefMainInfoContainer {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
 }
 
 .question-quarter-mini-lobby {

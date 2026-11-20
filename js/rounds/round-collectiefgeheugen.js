@@ -781,6 +781,8 @@ function sendCollectiefDisplayUpdate(action, scene) {
         activePlayer: players[activePlayerIndex]?.name || '-',
         answers: answersData,
         timerRunning: collectiefTimerRunning,
+        automaticSceneChangesEnabled: window.automaticSceneChangesEnabled === true,
+        advancedAutomaticSceneChangesEnabled: window.advancedAutomaticSceneChangesEnabled === true,
         allAnswersFound: hasCurrentQuestion ? currentQuestion.foundAnswers.length === currentQuestion.answers.length : false,
         allPlayersAnswered: hasCurrentQuestion ? currentQuestion.playersWhoAnswered.length === players.length : false
     };

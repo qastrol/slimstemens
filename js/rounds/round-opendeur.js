@@ -582,7 +582,7 @@ if (scene === 'scene-round-opendeur-vragensteller') {
     }
 
     data.activeChoosingPlayerIndex = activePlayerIndex;
-    data.activeChoosingPlayer = players[activePlayerIndex]?.name || '—';
+    data.activeChoosingPlayer = players[activePlayerIndex]?.name || '-';
 }
 
 
@@ -617,7 +617,7 @@ if (scene === 'scene-round-opendeur-vragensteller') {
         data.hasIntroVideo = !!introVideoUrl;
         data.introThumbnailUrl = introThumbnailUrl;
 
-        data.activeAnsweringPlayer = currentAnswerPlayerIndex !== undefined ? players[currentAnswerPlayerIndex].name : '—';
+        data.activeAnsweringPlayer = currentAnswerPlayerIndex !== undefined ? players[currentAnswerPlayerIndex].name : '-';
         data.activeAnsweringPlayerIndex = currentAnswerPlayerIndex;
         data.totalAnswers = q.answersDisplay.length;
         data.guessedAnswers = q.answered.filter(a => a).length;

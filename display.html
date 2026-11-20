@@ -54,6 +54,15 @@
         <div class="small-text">De host kan via "Maak spel" een nieuw spel starten.</div>
     </div>
 
+    <div id="scene-waiting-electron" class="scene">
+      <div class="initial-title-bar" data-branding-mode="minimal">
+            de slimste mens
+            <img src="assets/slimstemens.png" alt="logo">
+            van twitch
+        </div>
+        <div class="screen-title">Wachten op nieuw spel...</div>
+    </div>
+
     <!-- 🎬 SCENE 4: Lobby -->
     <div id="scene-lobby" class="scene">
         <div class="initial-title-bar">
@@ -112,7 +121,7 @@
           <div class="question-box">
             <div id="roundName" class="round-name round-title-badge">3-6-9</div>
             <div id="roundStatus" class="round-status">Druk op “Volgende vraag” om te beginnen.</div>
-            <div id="roundQuestion" class="round-question">—</div>
+            <div id="roundQuestion" class="round-question">-</div>
           </div>
         </div>
 
@@ -156,7 +165,7 @@
         </div>
         <div class="grid-part part2 standings-heading">
           <div class="round-name">
-            <span id="standingsRoundName" class="round-title-badge">—</span>
+            <span id="standingsRoundName" class="round-title-badge">-</span>
             <span class="standings-subtitle">Tussenstand</span>
           </div>
         </div>
@@ -530,7 +539,7 @@
       <div class="grid-part part4-status" id="collectiefMainInfoContainer">
         <div id="collectiefMainInfo" class="round-status"></div>
         <div id="collectiefMainPlayersBar" class="players-bar-compact"></div>
-        </div>
+      </div>
     </div>
 </div>
 

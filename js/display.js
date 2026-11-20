@@ -29,6 +29,8 @@ let questionQuarterPerspectiveTarget = null;
 let questionQuarterRenderedState = null;
 let questionQuarterTargetPreviousPosition = '';
 let questionQuarterHiddenMiniLobby = null;
+let collectiefMainPlayerPerspectiveViewport = null;
+let collectiefMainPlayerPerspectiveIndex = null;
 let openDeurActiveScoreData = null;
 let puzzelActiveScoreData = null;
 let galerijActiveScoreData = null;
@@ -552,6 +554,7 @@ function applyOverlayPosition(overlayEl, forceFullscreen = false) {
     'lobby',
     'waiting-game',
     'waiting-host',
+    'waiting-electron',
     'round-opendeur-lobby',
     'round-opendeur-video'
   ]);
@@ -676,7 +679,17 @@ function connectWebSocket() {
         showHostAnswerReveal(data.answer);
         break;
       case 'init':
-        updateScene('waiting-game');
+        if (desktopBridge) {
+          if (Array.isArray(data.players) && data.players.length > 0) {
+            players = data.players;
+            updateScene('lobby');
+            renderLobby(players);
+          } else {
+            updateScene('waiting-electron');
+          }
+        } else {
+          updateScene('waiting-game');
+        }
         break;
 
       case 'scene_change':
@@ -692,6 +705,10 @@ function connectWebSocket() {
 
       case 'players':
         if (Array.isArray(data.players)) players = data.players;
+        if (desktopBridge && players.length === 0 && (!data.round || data.round === 'lobby')) {
+          updateScene('waiting-electron');
+          break;
+        }
         if (showingLobbyStandings) {
           renderLobbyStandings(players, lobbyStandingsRevealed);
           break;
@@ -781,7 +798,7 @@ function connectWebSocket() {
           renderPlayersBarUniversal(null, normalizeActiveIndex(players, data.activeIndex));
           document.getElementById('roundName').textContent = currentRoundDisplayName;
           document.getElementById('roundStatus').textContent = 'Druk op “Volgende vraag” om te beginnen.';
-          document.getElementById('roundQuestion').textContent = '—';
+          document.getElementById('roundQuestion').textContent = '-';
           break;
         }
 
@@ -1105,7 +1122,7 @@ function handleAudioMessage(data) {
         if (showingStandings) {
           const standingsRoundName = document.getElementById('standingsRoundName');
           if (standingsRoundName) {
-            standingsRoundName.textContent = getCanonicalRoundDisplayName(data.roundName || currentRoundDisplayName) || '—';
+            standingsRoundName.textContent = getCanonicalRoundDisplayName(data.roundName || currentRoundDisplayName) || '-';
           }
           const presenterOverlay = document.getElementById('presenterOverlay');
           const juryOverlay = document.getElementById('juryOverlay');
@@ -1191,10 +1208,55 @@ function handleAudioMessage(data) {
         handleUniversalPerspectiveChange(data);
         break;
 
-      case 'question_quarter_perspective':
+      case 'question_quarter_perspective': {
         questionQuarterPerspective = data.perspective || null;
         if (typeof data.automaticSceneChangesEnabled === 'boolean') {
           galerijAutomaticPerspectivesEnabled = data.automaticSceneChangesEnabled;
+        }
+        if (
+          collectiefMainScoreData &&
+          typeof data.automaticSceneChangesEnabled === 'boolean'
+        ) {
+          collectiefMainScoreData.automaticSceneChangesEnabled =
+            data.automaticSceneChangesEnabled;
+        }
+        if (
+          collectiefMainScoreData &&
+          typeof data.advancedAutomaticSceneChangesEnabled === 'boolean'
+        ) {
+          collectiefMainScoreData.advancedAutomaticSceneChangesEnabled =
+            data.advancedAutomaticSceneChangesEnabled;
+        }
+        const collectiefAutomaticPerspectiveEnabled =
+          typeof data.automaticSceneChangesEnabled === 'boolean'
+            ? data.automaticSceneChangesEnabled
+            : collectiefMainScoreData?.automaticSceneChangesEnabled === true;
+        const collectiefAdvancedPerspectiveEnabled =
+          typeof data.advancedAutomaticSceneChangesEnabled === 'boolean'
+            ? data.advancedAutomaticSceneChangesEnabled
+            : collectiefMainScoreData?.advancedAutomaticSceneChangesEnabled === true;
+        if (
+          !questionQuarterPerspective &&
+          currentRoundDisplayKey === 'collectief' &&
+          currentScene === 'round-collectief-main' &&
+          collectiefMainScoreData &&
+          collectiefAutomaticPerspectiveEnabled &&
+          !collectiefAdvancedPerspectiveEnabled &&
+          !collectiefMainScoreData.allAnswersFound &&
+          !collectiefMainScoreData.allPlayersAnswered &&
+          !collectiefMainScoreData.revealAllAnswers
+        ) {
+          const collectiefPlayers = collectiefMainScoreData.players || [];
+          const activeIndex = collectiefMainScoreData.activeIndex;
+          const activePlayer = collectiefPlayers[activeIndex] ||
+            collectiefPlayers.find(player => player.index === activeIndex);
+          if (activePlayer) {
+            questionQuarterPerspective = {
+              type: 'player',
+              playerIndex: activePlayer.index ?? activeIndex,
+              zone: 'info'
+            };
+          }
         }
         if (
           openDeurActiveScoreData &&
@@ -1222,6 +1284,7 @@ function handleAudioMessage(data) {
         }
         renderGalerijActiveScore(galerijActiveScoreData);
         break;
+      }
 
       case 'intro_stop':
         handleIntroStop();
@@ -1802,7 +1865,7 @@ function renderThreeSixNine(data){
         }
     } else {
         
-        const qText = data.currentQuestionDisplay || "—";
+        const qText = data.currentQuestionDisplay || "-";
         const activePlayerName = data.activePlayer || '-';
         const qType = data.questionType || 'classic';
         const photoMedia = resolveMedia(lastThreeSixNineData);
@@ -2943,6 +3006,7 @@ function handleGalerijDisplayUpdate(data) {
       break;
     }
   }
+
   renderQuestionQuarterPerspective();
 }
 
@@ -3069,12 +3133,40 @@ function renderGalerijActiveScore(data) {
         if (videoPlayer) {
           
           videoPlayer.onended = () => {
+            const activePlayer = Array.isArray(data.players)
+              ? data.players[data.activeIndex] ||
+                data.players.find(player => player.index === data.activeIndex)
+              : null;
+            const automaticPlayerPerspective =
+              data.automaticSceneChangesEnabled === true &&
+              data.advancedAutomaticSceneChangesEnabled !== true &&
+              activePlayer
+                ? {
+                    type: 'player',
+                    playerIndex: activePlayer.index ?? data.activeIndex,
+                    zone: 'info'
+                  }
+                : null;
+            const afterVideoPerspective =
+              automaticPlayerPerspective ||
+              data.afterVideoQuestionQuarterPerspective ||
+              null;
+            const applyPlayerPerspectiveAfterRender =
+              afterVideoPerspective?.type === 'player' &&
+              afterVideoPerspective.zone === 'info';
+
             handleCollectiefDisplayUpdate({
               ...data,
-              questionQuarterPerspective:
-                data.afterVideoQuestionQuarterPerspective || null,
+              questionQuarterPerspective: applyPlayerPerspectiveAfterRender
+                ? null
+                : afterVideoPerspective,
               scene: 'scene-round-collectief-main'
             });
+
+            if (applyPlayerPerspectiveAfterRender) {
+              questionQuarterPerspective = afterVideoPerspective;
+              renderQuestionQuarterPerspective();
+            }
           };
         }
         break;
@@ -3127,6 +3219,26 @@ function renderGalerijActiveScore(data) {
       }
 
     }
+
+    if (
+      sceneToShow === 'scene-round-collectief-main' &&
+      data.automaticSceneChangesEnabled === true &&
+      data.advancedAutomaticSceneChangesEnabled !== true &&
+      !data.allAnswersFound &&
+      !data.allPlayersAnswered &&
+      !data.revealAllAnswers
+    ) {
+      const activePlayer = displayPlayers[activeIndex] ||
+        displayPlayers.find(player => player.index === activeIndex);
+      questionQuarterPerspective = activePlayer
+        ? {
+            type: 'player',
+            playerIndex: activePlayer.index ?? activeIndex,
+            zone: 'info'
+          }
+        : null;
+    }
+
     renderQuestionQuarterPerspective();
   }
 
@@ -3527,14 +3639,226 @@ function clearQuestionQuarterPerspective() {
   questionQuarterRenderedState = null;
 }
 
+function clearCollectiefMainPlayerPerspective() {
+  collectiefMainPlayerPerspectiveViewport?.remove();
+  collectiefMainPlayerPerspectiveViewport = null;
+  collectiefMainPlayerPerspectiveIndex = null;
+}
+
+function renderCollectiefMainPlayerPerspective() {
+  const data = collectiefMainScoreData;
+  const questionFinished = data?.allAnswersFound ||
+    data?.allPlayersAnswered ||
+    data?.revealAllAnswers;
+  if (
+    currentScene !== 'round-collectief-main' ||
+    data?.automaticSceneChangesEnabled !== true ||
+    data?.advancedAutomaticSceneChangesEnabled !== true ||
+    questionFinished
+  ) {
+    clearCollectiefMainPlayerPerspective();
+    return;
+  }
+
+  const playersData = Array.isArray(data.players) ? data.players : [];
+  const activeIndex = data.activeIndex;
+  const activePlayer = playersData.find((player, index) =>
+    String(player.index ?? index) === String(activeIndex)
+  ) || playersData[Number(activeIndex)];
+  if (!activePlayer) {
+    clearCollectiefMainPlayerPerspective();
+    console.warn(
+      'Collectief-perspectief niet toegepast: actieve kandidaat ontbreekt.',
+      activeIndex
+    );
+    return;
+  }
+
+  const scene = document.getElementById('scene-round-collectief-main');
+  const target = scene?.querySelector('#collectiefMainInfoContainer');
+  const sourceMiniLobby = scene
+    ?.querySelector('#collectiefMainMiniLobby')
+    ?.closest('.mini-lobby');
+  if (!target || !sourceMiniLobby) {
+    clearCollectiefMainPlayerPerspective();
+    console.warn('Collectief-perspectief niet toegepast: rechterbovenkwartier ontbreekt.');
+    return;
+  }
+
+  const playerIndex = String(activePlayer.index ?? activeIndex);
+  if (
+    collectiefMainPlayerPerspectiveViewport?.isConnected &&
+    target.contains(collectiefMainPlayerPerspectiveViewport) &&
+    collectiefMainPlayerPerspectiveIndex === playerIndex
+  ) {
+    const sourcePlayers = sourceMiniLobby.querySelectorAll('.player[data-player-index]');
+    const overlayPlayers = collectiefMainPlayerPerspectiveViewport
+      .querySelectorAll('.player[data-player-index]');
+    if (
+      sourcePlayers.length === overlayPlayers.length &&
+      Array.from(sourcePlayers).every((player, index) =>
+        player.dataset.playerIndex === overlayPlayers[index].dataset.playerIndex
+      )
+    ) {
+      sourcePlayers.forEach((player, index) => {
+        const sourceImage = player.querySelector('img');
+        const overlayImage = overlayPlayers[index].querySelector('img');
+        if (sourceImage && overlayImage) {
+          overlayImage.src = sourceImage.src;
+          overlayImage.alt = sourceImage.alt;
+        }
+      });
+      return;
+    }
+  }
+
+  clearCollectiefMainPlayerPerspective();
+
+  const sourceCollectiefLobbyZoom = sourceMiniLobby.querySelector(
+    '#collectiefMainLobbyZoom'
+  );
+  const sourceMiniLobbyStyles = {
+    transform: sourceMiniLobby.style.transform,
+    transformOrigin: sourceMiniLobby.style.transformOrigin,
+    transition: sourceMiniLobby.style.transition
+  };
+  const sourceZoomStyles = sourceCollectiefLobbyZoom
+    ? {
+        transform: sourceCollectiefLobbyZoom.style.transform,
+        transformOrigin: sourceCollectiefLobbyZoom.style.transformOrigin,
+        transition: sourceCollectiefLobbyZoom.style.transition
+      }
+    : null;
+  const computedZoomStyles = sourceCollectiefLobbyZoom
+    ? getComputedStyle(sourceCollectiefLobbyZoom)
+    : null;
+  let sourceBounds;
+  let sourcePlayerPositions;
+  try {
+    sourceMiniLobby.style.transform = 'none';
+    sourceMiniLobby.style.transformOrigin = '';
+    sourceMiniLobby.style.transition = 'none';
+    if (sourceCollectiefLobbyZoom) {
+      sourceCollectiefLobbyZoom.style.transform = 'none';
+      sourceCollectiefLobbyZoom.style.transition = 'none';
+    }
+    const bounds = sourceMiniLobby.getBoundingClientRect();
+    sourceBounds = {
+      left: bounds.left,
+      top: bounds.top,
+      width: bounds.width,
+      height: bounds.height
+    };
+    sourcePlayerPositions = new Map(
+      Array.from(sourceMiniLobby.querySelectorAll('.player[data-player-index]'))
+        .map(player => {
+          const playerBounds = player.getBoundingClientRect();
+          return [player.dataset.playerIndex, {
+            left: playerBounds.left,
+            top: playerBounds.top
+          }];
+        })
+    );
+  } finally {
+    sourceMiniLobby.style.transform = sourceMiniLobbyStyles.transform;
+    sourceMiniLobby.style.transformOrigin = sourceMiniLobbyStyles.transformOrigin;
+    sourceMiniLobby.style.transition = sourceMiniLobbyStyles.transition;
+    if (sourceCollectiefLobbyZoom && sourceZoomStyles) {
+      sourceCollectiefLobbyZoom.style.transform = sourceZoomStyles.transform;
+      sourceCollectiefLobbyZoom.style.transformOrigin = sourceZoomStyles.transformOrigin;
+      sourceCollectiefLobbyZoom.style.transition = sourceZoomStyles.transition;
+    }
+  }
+
+  if (!sourceBounds.width || !sourceBounds.height) {
+    console.warn('Collectief-perspectief niet toegepast: lobby heeft geen afmetingen.');
+    return;
+  }
+
+  const viewport = document.createElement('div');
+  viewport.className = 'question-quarter-perspective-viewport grid-part part2';
+  viewport.style.position = 'absolute';
+  viewport.style.display = 'block';
+  viewport.style.padding = '0';
+  target.appendChild(viewport);
+
+  const miniLobby = sourceMiniLobby.cloneNode(true);
+  miniLobby.style.transform = 'none';
+  miniLobby.style.transformOrigin = '';
+  miniLobby.style.transition = '';
+  miniLobby.style.overflow = '';
+  miniLobby.querySelector('#collectiefMainScoreCircles')?.remove();
+  const clonedCollectiefLobbyZoom = miniLobby.querySelector(
+    '#collectiefMainLobbyZoom'
+  );
+  if (clonedCollectiefLobbyZoom && computedZoomStyles) {
+    clonedCollectiefLobbyZoom.style.transform = computedZoomStyles.transform;
+    clonedCollectiefLobbyZoom.style.transformOrigin =
+      computedZoomStyles.transformOrigin;
+  }
+  if (miniLobby.id) miniLobby.removeAttribute('id');
+  miniLobby.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+  miniLobby.classList.add('question-quarter-mini-lobby');
+  viewport.appendChild(miniLobby);
+
+  Array.from(miniLobby.children)
+    .filter(element => !element.matches('.mini-bg'))
+    .forEach(element => {
+      element.style.position = 'absolute';
+      element.style.top = '0';
+      element.style.left = '0';
+      element.style.width = '100%';
+      element.style.height = '100%';
+    });
+
+  miniLobby.querySelectorAll('.player[data-player-index]').forEach(player => {
+    const bounds = sourcePlayerPositions.get(player.dataset.playerIndex);
+    if (!bounds) return;
+    player.style.position = 'absolute';
+    player.style.left =
+      `${((bounds.left - sourceBounds.left) / sourceBounds.width) * 100}%`;
+    player.style.top =
+      `${((bounds.top - sourceBounds.top) / sourceBounds.height) * 100}%`;
+    player.style.right = 'auto';
+    player.style.bottom = 'auto';
+  });
+
+  const activePlayerElement = Array.from(
+    miniLobby.querySelectorAll('.player[data-player-index]')
+  ).find(player => player.dataset.playerIndex === playerIndex);
+  if (
+    !activePlayerElement ||
+    !applyUniversalPerspectiveZoom(
+      miniLobby,
+      activePlayerElement,
+      miniLobby,
+      UNIVERSAL_PERSPECTIVE_ZOOM_SCALE
+    )
+  ) {
+    viewport.remove();
+    console.warn(
+      'Collectief-perspectief niet toegepast: actieve kandidaat niet in lobby.',
+      playerIndex
+    );
+    return;
+  }
+
+  universalPerspectiveStyles.delete(miniLobby);
+  miniLobby.style.overflow = 'visible';
+  collectiefMainPlayerPerspectiveViewport = viewport;
+  collectiefMainPlayerPerspectiveIndex = playerIndex;
+}
+
 function renderQuestionQuarterPerspective() {
   const perspective = questionQuarterPerspective;
+  renderCollectiefMainPlayerPerspective();
   document.getElementById('collectief-main-grid')?.classList.toggle(
     'presenter-in-answers',
     currentScene === 'round-collectief-main' &&
       perspective?.type === 'presenter' &&
       perspective.zone === 'answers'
   );
+
   const renderedState = questionQuarterRenderedState;
   if (
     perspective &&
@@ -3544,6 +3868,7 @@ function renderQuestionQuarterPerspective() {
     renderedState.scene === currentScene &&
     renderedState.type === perspective.type &&
     renderedState.playerIndex === perspective.playerIndex &&
+    renderedState.zone === perspective.zone &&
     renderedState.photoData === perspective.photoData &&
     renderedState.mode === perspective.mode
   ) {
@@ -3565,7 +3890,7 @@ function renderQuestionQuarterPerspective() {
     'round-galerij-aanvul': '#galerij-aanvul-grid .part4-status',
     'round-galerij-done': '#galerij-done-grid .part4-status',
     'round-collectief-pre': '#collectief-pre-grid .part4-status',
-    'round-collectief-main': '#collectief-main-grid .part4-status'
+    'round-collectief-main': '#collectiefMainInfoContainer'
   };
   const isFullscreenLobby = currentScene === 'lobby' && !!universalPerspectivePreviousScene;
   const perspectiveSceneName = isFullscreenLobby ? universalPerspectivePreviousScene : currentScene;
@@ -3643,6 +3968,7 @@ function renderQuestionQuarterPerspective() {
     scene: currentScene,
     type: perspective.type,
     playerIndex: perspective.playerIndex,
+    zone: perspective.zone,
     photoData: perspective.photoData,
     mode: perspective.mode
   };

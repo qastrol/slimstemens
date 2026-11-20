@@ -400,14 +400,14 @@ function renderGalerijHostUI() {
 
   
   const activePlayer = galleryPhase === 'aanvul' ? currentAanvulPlayer : players[galleryPlayerIndex];
-  const playerName = activePlayer ? activePlayer.name : '—';
+  const playerName = activePlayer ? activePlayer.name : '-';
   const nextStarterTurn = galerijStarterTurn + 1;
   const nextPlayerIndex = galerijStarterOrder[nextStarterTurn];
   const nextPlayer = typeof nextPlayerIndex === 'number' ? players[nextPlayerIndex] : null;
   const isLastGallery = nextPlayer === null; 
   const currentAnswerStatus = galleryPhase === 'main' 
-    ? (galleryIndex < galleryImages.length ? galleryImages[galleryIndex].answer : '—') 
-    : '—';
+    ? (galleryIndex < galleryImages.length ? galleryImages[galleryIndex].answer : '-')
+    : '-';
 
 
   if (galleryPhase === 'pre') {

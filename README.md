@@ -54,8 +54,8 @@ In de Electron-versie kun je de Streamer.bot-integratie gebruiken om hostacties 
 | `doubleAnswerPoints` | Verdubbel de punten voor de eerstvolgende vraag/beurt van een kandidaat. | `playerIndex` of `playerName` |
 | `revealAnswer` | Onthul een willekeurig antwoord in de huidige vraag. | Geen |
 | `setQuizName` | Wijzig de quiznaam vóór en na het logo. | `titlePrefix`, `titleSuffix` |
-| `swapPlayers` | Wissel twee kandidaten van stoel en wissel elkaars score. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
-| `swapPlayersKeepScores` | Wissel twee kandidaten van stoel met behoud van hun eigen score. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
+| `swapPlayers` | Wissel de scores van twee kandidaten. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
+| `swapPlayersKeepScores` | Wissel  twee kandidaten van stoel. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
 
 ## Foto's
 |  |  |  |

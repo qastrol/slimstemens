@@ -19,8 +19,8 @@
     doubleAnswerPoints: 'Punten verdubbelen',
     revealAnswer: 'Antwoord onthullen',
     setQuizName: 'Quiznaam wijzigen',
-    swapPlayers: 'Spelers wisselen (met score)',
-    swapPlayersKeepScores: 'Spelers wisselen (eigen score behouden)'
+    swapPlayers: 'Scores wisselen',
+    swapPlayersKeepScores: 'Stoelen wisselen (scores behouden)'
   };
 
   if (!integrationOption || !enabledCheckbox || !addressField || !urlInput || !status || !hostCheatsCheckbox) return;
@@ -65,7 +65,7 @@
       const donor = document.createElement('strong');
       donor.textContent = donationName;
       const action = document.createElement('span');
-      action.textContent = playerName ? `${actionLabel} — ${playerName}` : actionLabel;
+      action.textContent = playerName ? `${actionLabel} - ${playerName}` : actionLabel;
       item.append(donor, action);
 
       if (!isRecent && operation === 'revealAnswer') {

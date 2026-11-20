@@ -37,6 +37,7 @@ let loopTimerSeconds = 0;
 let presenterScriptsEnabled = false;
 let presenterScriptsPhases = {};
 let activePresenterScriptPhase = null;
+let flashTimeout = null;
 
 const PRESENTER_SCRIPT_LABELS = {
   lobbyBeforeThreeSixNine: 'Presentatorscript - Lobby (voor 3-6-9)',
@@ -177,6 +178,27 @@ function sendDiscordWebhookMessage(content) {
     });
 }
 
+function getDiscordPuzzelImageName(word) {
+  const imageUrl = String(word.url || word.src || '').trim();
+  const fallbackName = word.alt || word.label || word.name || 'afbeelding';
+  if (!imageUrl || /^(data|blob):/i.test(imageUrl)) return fallbackName;
+
+  const fileName = imageUrl
+    .split(/[?#]/, 1)[0]
+    .replace(/\\/g, '/')
+    .split('/')
+    .pop() || '';
+  const extensionIndex = fileName.lastIndexOf('.');
+  const imageName = extensionIndex > 0 ? fileName.slice(0, extensionIndex) : fileName;
+  if (!imageName) return fallbackName;
+
+  try {
+    return decodeURIComponent(imageName);
+  } catch {
+    return imageName;
+  }
+}
+
 function getDiscordCurrentQuestion(roundKey) {
   if (roundKey === 'threeSixNine') {
     const question = perRoundState.currentQuestion;
@@ -213,7 +235,7 @@ function getDiscordCurrentQuestion(roundKey) {
     const number = (perRoundState.currentPuzzelIndex || 0) + 1;
     const words = (question.currentWords || []).map(word => (
       word && typeof word === 'object'
-        ? word.alt || word.label || word.name || 'afbeelding'
+        ? getDiscordPuzzelImageName(word)
         : String(word)
     ));
     const rows = [];
@@ -304,7 +326,7 @@ function notifyDiscordWebhookForGameUpdate(data) {
       const galleryToken = `${data.activeIndex ?? activePlayerIndex}:${galerijStarterTurn}`;
       if (galleryToken !== lastDiscordGalleryToken) {
         lastDiscordGalleryToken = galleryToken;
-        sendDiscordWebhookMessage('## Galerij gestart');
+        sendDiscordWebhookMessage(`## Galerij ${galerijStarterTurn + 1} gestart`);
       }
     }
     return;
@@ -1149,7 +1171,6 @@ function applyStreamerBotHostRequest(request) {
             gameConfig.settings.branding = branding;
           }
           sendDisplayUpdate({ type: 'branding_update', branding });
-          flash('Quiztekst vóór en ná het logo gewijzigd via Streamer.bot.');
           return true;
         }
         case 'swapPlayers':
@@ -1172,8 +1193,7 @@ function applyStreamerBotHostRequest(request) {
               sendGalerijDisplayUpdate();
             }
           } else {
-            [playerA.name, playerB.name] = [playerB.name, playerA.name];
-            [playerA.photoUrl, playerB.photoUrl] = [playerB.photoUrl, playerA.photoUrl];
+            [playerA.seconds, playerB.seconds] = [playerB.seconds, playerA.seconds];
           }
           renderPlayers();
           if (args.operation === 'swapPlayersKeepScores' &&
@@ -1189,8 +1209,8 @@ function applyStreamerBotHostRequest(request) {
             }
           }
           flash(args.operation === 'swapPlayersKeepScores'
-            ? `${playerA.name} en ${playerB.name} wisselen van stoel met behoud van hun eigen score.`
-            : `${playerA.name} en ${playerB.name} wisselen van stoel en score.`);
+            ? `${playerA.name} en ${playerB.name} wisselen van stoel; hun scores blijven bij hen.`
+            : `De scores van ${playerA.name} en ${playerB.name} zijn gewisseld; de stoelen blijven gelijk.`);
           return true;
         }
         default:
@@ -1342,11 +1362,9 @@ document.getElementById('hostCheatsEnabledCheckbox')?.addEventListener('change',
     }
     renderHostCheatControls();
   }
-  flash(hostCheatsEnabled
-    ? 'Uitgebreide hostmodus ingeschakeld.'
-    : cancelledStreamerBotRequests > 0
-      ? `Uitgebreide hostmodus uitgeschakeld; ${cancelledStreamerBotRequests} uitgestelde Streamer.bot-hostactie(s) geannuleerd.`
-      : 'Uitgebreide hostmodus uitgeschakeld.');
+  if (cancelledStreamerBotRequests > 0) {
+    flash(`${cancelledStreamerBotRequests} uitgestelde Streamer.bot-hostactie(s) geannuleerd.`);
+  }
 });
 
 document.getElementById('hostCheatAddScore')?.addEventListener('click', () => {
@@ -1444,7 +1462,6 @@ document.getElementById('hostCheatSetQuizName')?.addEventListener('click', () =>
     gameConfig.settings.branding = branding;
   }
   sendDisplayUpdate({ type: 'branding_update', branding });
-  flash('Quiztekst vóór en ná het logo gewijzigd.');
 });
 
 document.getElementById('hostCheatSwapPlayers')?.addEventListener('click', () => {
@@ -1463,11 +1480,19 @@ document.getElementById('hostCheatSwapPlayers')?.addEventListener('click', () =>
 });
 
 function flash(text){
-  const f = document.createElement('div');
-  f.className = 'flash';
+  let f = document.getElementById('hostFlashMessage');
+  if (!f) {
+    f = document.createElement('div');
+    f.id = 'hostFlashMessage';
+    f.className = 'flash';
+    document.body.appendChild(f);
+  }
   f.textContent = text;
-  document.body.appendChild(f);
-  setTimeout(()=>f.remove(),2200);
+  clearTimeout(flashTimeout);
+  flashTimeout = setTimeout(() => {
+    f.remove();
+    flashTimeout = null;
+  }, 2200);
 
   
   sendDisplayUpdate({ type: 'flash', text });
@@ -1733,7 +1758,7 @@ function startRoundAfterBumper(roundKey, bumperId) {
   if (typeof window.updatePerspectiveMenu === 'function') {
     window.updatePerspectiveMenu({ preserveQuestionQuarter });
   }
-  currentQuestionEl.innerHTML = '<em>Ronde gestart — druk op Volgende vraag om te beginnen.</em>';
+  currentQuestionEl.innerHTML = '<em>Ronde gestart - druk op Volgende vraag om te beginnen.</em>';
   hidePresenterScript();
   stopAllTimers();
   clearPreFinaleBonusControls();
@@ -1940,7 +1965,7 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
   perRoundState = {};
   roundRunning = false;
   currentRoundIndex = 0;
-  currentRoundEl.textContent = '—';
+  currentRoundEl.textContent = '-';
   updateRoundNavigationButtons();
   if (typeof window.resetPerspectiveMenuSelection === 'function') {
     window.resetPerspectiveMenuSelection();
@@ -1959,7 +1984,7 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
   
   window.dispatchEvent(new Event('slimstemens:game-started'));
   const modeText = playerCountSelect === 1 ? `${questionsPerRound} vraag/vragen per ronde` : '';
-  flash(`Spel aangemaakt met ${playerCountSelect} speler(s) ${modeText} — klaar om te starten`);
+  flash(`Spel aangemaakt met ${playerCountSelect} speler(s) ${modeText} - klaar om te starten`);
 });
 
 
@@ -1979,7 +2004,7 @@ document.getElementById('resetBtn').addEventListener('click', ()=>{
   currentRoundIndex = 0;
   perRoundState = {};
   roundRunning = false;
-  currentRoundEl.textContent = '—';
+  currentRoundEl.textContent = '-';
   currentQuestionEl.innerHTML = '<em>Spel gereset</em>';
   if (typeof window.resetPerspectiveMenuSelection === 'function') {
     window.resetPerspectiveMenuSelection();
@@ -2158,7 +2183,6 @@ const collectiefEndSelect = document.getElementById('collectiefEndOption');
 if (collectiefEndSelect) {
   collectiefEndSelect.addEventListener('change', (e)=>{
     collectiefEndOption = e.target.value;
-    flash(`Collectief Geheugen eindinstelling aangepast: ${e.target.selectedOptions[0].text}`);
   });
 }
 
@@ -2337,7 +2361,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 renderPlayers();
 updateRoundNavigationButtons();
-console.log('Core.js geladen — basisfunctionaliteit actief');
+console.log('Core.js geladen - basisfunctionaliteit actief');
 
 function shouldIgnoreHotkeys(event) {
   if (event.ctrlKey || event.altKey || event.metaKey) return true;
