@@ -54,7 +54,7 @@
             </label>
             <div class="full">
               <div class="media-row">
-                <label for="brandingLogoPath">Titel-logo pad
+                <label for="brandingLogoPath">Titel-logo
                   <input id="brandingLogoPath" type="text" placeholder="media/branding/logo.png" />
                 </label>
                 <input
@@ -65,7 +65,6 @@
                   title="Kies een afbeelding voor het titel-logo"
                 />
               </div>
-              <p class="helper">Upload een afbeelding of vul een pad in. Het logo wordt gebruikt in de titelbalken van deze custom game.</p>
             </div>
           </div>
         </div>
@@ -224,7 +223,14 @@
                   title="Kies een afbeelding van het jurylid"
                 />
               </div>
-              <p class="helper">Verplicht voor een aangepast jurylid. Wordt opgeslagen als settings.jury.photoUrl.</p>
+              <p class="helper">Optioneel; zonder eigen foto wordt avatar.png gebruikt.</p>
+            </div>
+            <div id="settingJuryStandardMediaOptions" class="item" style="display:none;margin-top:10px;">
+              <label class="checkbox-label-align">
+                <input id="settingJuryStandardMedia" type="checkbox" />
+                Standaardjury ook beschikbaar maken in Media
+              </label>
+              <p class="helper">Toont jury.png fullscreen als vaste mediaoptie. Deze optie kan niet uit de Media-lijst worden verwijderd.</p>
             </div>
           </div>
           <div id="introTextOptions" class="full">
@@ -275,7 +281,7 @@
                   title="Kies een presentatorfoto"
                 />
               </div>
-              <p class="helper">Optioneel: wordt opgeslagen als settings.presenter.photoUrl.</p>
+              <p class="helper">Optioneel; zonder eigen foto wordt avatar.png gebruikt.</p>
             </div>
           </div>
         </div>
@@ -330,7 +336,7 @@
         <div class="settings-group settings-discord">
           <div class="block-header">
             <h4>Discord webhookmodus</h4>
-            <p class="block-description">Log ronde-starten, beurten en vragen in een Discord-kanaal. Vragen uit Galerij en Collectief Geheugen worden niet verstuurd.</p>
+            <p class="block-description">Log ronde-starten, beurten en vragen in een Discord-kanaal.</p>
           </div>
           <label class="checkbox-label-align">
             <input id="discordWebhookEnabled" type="checkbox" />
@@ -340,14 +346,14 @@
             <label>Discord webhook-URL
               <input id="discordWebhookUrl" type="url" placeholder="https://discord.com/api/webhooks/..." />
             </label>
-            <p class="helper">Een webhook-URL geeft toegang tot het kanaal. Deel de geëxporteerde vragenlijst daarom niet zomaar.</p>
+            <p class="helper">Zorg dat deze URL privé blijft; deel deze niet in publieke geëxporteerde vragenlijsten.</p>
           </div>
         </div>
 
         <div class="settings-group settings-media">
           <div class="block-header">
             <h4>Universele media</h4>
-            <p class="block-description">Deze media kun je tijdens het spel vanuit het hostscherm oproepen. Afbeeldingen worden altijd fullscreen getoond.</p>
+            <p class="block-description">Deze media kun je tijdens het spel vanuit het hostscherm oproepen.</p>
           </div>
           <label class="checkbox-label-align">
             <input id="allowUniversalMediaUploads" type="checkbox" />

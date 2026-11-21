@@ -1155,6 +1155,26 @@ body {
   object-position: center;
 }
 
+#universalMediaOverlay[data-media-presentation="borderless"] {
+  background: #000;
+}
+
+#universalMediaOverlay[data-media-presentation="borderless"]::before,
+#universalMediaOverlay[data-media-presentation="borderless"]::after {
+  display: none;
+}
+
+#universalMediaOverlay[data-media-presentation="borderless"] img {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: contain;
+  transform: scaleX(-1);
+}
+
 .universal-media-overlay {
   position: fixed;
   inset: 0;

@@ -24,6 +24,7 @@
   const presenterPhotoOptions = document.getElementById('presenterPhotoOptions');
   const settingJuryOptions = document.getElementById('settingJuryOptions');
   const settingJuryPhotoOptions = document.getElementById('settingJuryPhotoOptions');
+  const settingJuryStandardMediaOptions = document.getElementById('settingJuryStandardMediaOptions');
   const prefillOptions = document.getElementById('prefillOptions');
   const settingPresenterPhotoPath = document.getElementById('settingPresenterPhotoPath');
   const settingPresenterPhotoUpload = document.getElementById('settingPresenterPhotoUpload');
@@ -252,6 +253,9 @@
     }
     if (settingJuryPhotoOptions) {
       settingJuryPhotoOptions.style.display = juryEnabled && customJurySelected ? '' : 'none';
+    }
+    if (settingJuryStandardMediaOptions) {
+      settingJuryStandardMediaOptions.style.display = juryEnabled && customJurySelected ? '' : 'none';
     }
 
     if (presenterScriptsOptions) {
@@ -1193,7 +1197,11 @@
       },
       jury: {
         enabled: !!document.getElementById('settingJuryEnabled')?.checked,
-        type: document.getElementById('settingJuryType')?.value === 'custom' ? 'custom' : 'standard'
+        type: document.getElementById('settingJuryType')?.value === 'custom' ? 'custom' : 'standard',
+        standardImageInMedia:
+          !!document.getElementById('settingJuryEnabled')?.checked &&
+          document.getElementById('settingJuryType')?.value === 'custom' &&
+          !!document.getElementById('settingJuryStandardMedia')?.checked
       },
       scoreboard: {
         enabled: !!document.getElementById('settingScoreboardEnabled')?.checked
@@ -1257,9 +1265,6 @@
     }
 
     const juryPhotoPath = settingJuryPhotoPath?.value?.trim() || '';
-    if (settings.jury.enabled && settings.jury.type === 'custom' && !juryPhotoPath) {
-      throw new Error('Aangepaste jury: een afbeelding is verplicht.');
-    }
     if (juryPhotoPath) {
       settings.jury.photoUrl = normalizePath(juryPhotoPath);
     }
@@ -1711,6 +1716,10 @@
     }
     setCheckboxValue('settingPresenterEnabled', !!config?.settings?.presenter?.enabled);
     setCheckboxValue('settingJuryEnabled', !!config?.settings?.jury?.enabled);
+    setCheckboxValue(
+      'settingJuryStandardMedia',
+      config?.settings?.jury?.standardImageInMedia === true
+    );
     const juryTypeInput = document.getElementById('settingJuryType');
     if (juryTypeInput) {
       juryTypeInput.value = config?.settings?.jury?.type === 'custom' ? 'custom' : 'standard';

@@ -102,6 +102,7 @@ function stopUniversalMediaPlayback() {
     overlay.hidden = true;
     overlay.setAttribute('aria-hidden', 'true');
     overlay.removeAttribute('data-media-type');
+    overlay.removeAttribute('data-media-presentation');
   }
 }
 
@@ -160,6 +161,11 @@ function handleUniversalMediaUpdate(data) {
   }
 
   overlay.dataset.mediaType = media.type;
+  if (media.borderlessFullscreen === true) {
+    overlay.dataset.mediaPresentation = 'borderless';
+  } else {
+    overlay.removeAttribute('data-media-presentation');
+  }
   overlay.hidden = false;
   overlay.setAttribute('aria-hidden', 'false');
   if (media.type === 'photo') {
@@ -1052,13 +1058,13 @@ function handleAudioMessage(data) {
           updateScene(currentScene || 'lobby');
         }
         
-        if (data.showing && data.photoData) {
+        if (data.showing) {
           if (juryOverlay) juryOverlay.style.display = 'none';
           presenterOverlay.dataset.forceFullscreen = String(!!data.fullscreen);
           applyOverlayPosition(presenterOverlay, !!data.fullscreen);
           
-          // Toon presentator
-          presenterPhoto.src = data.photoData;
+          // Toon presentator (met fallback naar avatar.png)
+          presenterPhoto.src = data.photoData || 'assets/avatar.png';
           presenterOverlay.style.display = 'flex';
         } else {
           // Verberg presentator, toon kandidaten
@@ -1097,10 +1103,10 @@ function handleAudioMessage(data) {
         if (data.showing) {
           if (presenterOverlay) presenterOverlay.style.display = 'none';
           hideFinaleCandidatePerspective();
-          const customJury = data.mode === 'custom' && data.photoData;
+          const customJury = data.mode === 'custom';
           if (juryImage) juryImage.src = customJury ? 'assets/jurystoel.png' : 'assets/jury.png';
           if (juryMemberPhoto) {
-            juryMemberPhoto.src = customJury ? data.photoData : '';
+            juryMemberPhoto.src = customJury ? (data.photoData || 'assets/avatar.png') : '';
             juryMemberPhoto.style.display = customJury ? 'block' : 'none';
           }
           juryOverlay.dataset.forceFullscreen = String(!!data.fullscreen);
@@ -4154,8 +4160,8 @@ function renderQuestionQuarterPerspective() {
 
   if (perspective.type === 'presenter') {
     const source = document.getElementById('presenterOverlay');
-    if (!source || !perspective.photoData) {
-      console.warn('Vraagkwartierperspectief niet toegepast: presentatorfoto ontbreekt.');
+    if (!source) {
+      console.warn('Vraagkwartierperspectief niet toegepast: presentator overlay ontbreekt.');
       clearQuestionQuarterPerspective();
       return;
     }
@@ -4167,7 +4173,7 @@ function renderQuestionQuarterPerspective() {
     presenter.style.inset = '0';
     presenter.style.width = '100%';
     presenter.style.height = '100%';
-    presenter.querySelector('.presenter-photo').src = perspective.photoData;
+    presenter.querySelector('.presenter-photo').src = perspective.photoData || 'assets/avatar.png';
     if (
       currentScene === 'round-collectief-main' &&
       perspective.zone === 'answers'
@@ -4189,12 +4195,12 @@ function renderQuestionQuarterPerspective() {
     jury.style.inset = '0';
     jury.style.width = '100%';
     jury.style.height = '100%';
-    const customJury = perspective.mode === 'custom' && perspective.photoData;
+    const customJury = perspective.mode === 'custom';
     const juryImage = jury.querySelector('.jury-image');
     const juryMemberPhoto = jury.querySelector('.jury-member-photo');
     if (juryImage) juryImage.src = customJury ? 'assets/jurystoel.png' : 'assets/jury.png';
     if (juryMemberPhoto) {
-      juryMemberPhoto.src = customJury ? perspective.photoData : '';
+      juryMemberPhoto.src = customJury ? (perspective.photoData || 'assets/avatar.png') : '';
       juryMemberPhoto.style.display = customJury ? 'block' : 'none';
     }
     viewport.appendChild(jury);

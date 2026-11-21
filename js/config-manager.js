@@ -29,11 +29,7 @@ function normalizeBrandingSettings(branding) {
 }
 
 function getUniversalMediaItems() {
-  if (!Array.isArray(gameConfig?.media)) {
-    return [];
-  }
-
-  return gameConfig.media.reduce((items, media, configIndex) => {
+  const items = (Array.isArray(gameConfig?.media) ? gameConfig.media : []).reduce((items, media, configIndex) => {
     if (
       media &&
       ['photo', 'video', 'audio'].includes(media.type) &&
@@ -48,6 +44,24 @@ function getUniversalMediaItems() {
     }
     return items;
   }, []);
+
+  const jurySettings = gameConfig?.settings?.jury;
+  if (
+    jurySettings?.enabled === true &&
+    jurySettings.type === 'custom' &&
+    jurySettings.standardImageInMedia === true
+  ) {
+    items.push({
+      type: 'photo',
+      url: 'assets/jury.png',
+      note: 'Standaardjury',
+      _builtInId: 'standard-jury',
+      _locked: true,
+      _borderless: true
+    });
+  }
+
+  return items;
 }
 
 function isUniversalMediaRuntimeUploadEnabled() {
