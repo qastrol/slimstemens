@@ -405,10 +405,18 @@ async function resolveThreeSixNineQuestion(question) {
   if (question.options && typeof question.options === 'object' && !Array.isArray(question.options)) {
     resolvedQuestion.options = Object.fromEntries(
       await Promise.all(
-        Object.entries(question.options).map(async ([key, value]) => [
-          key,
-          await resolveThreeSixNineAnswer(value, apiResponses)
-        ])
+        Object.entries(question.options).map(async ([key, value]) => {
+          if (value && typeof value === 'object' && value.type === 'image') {
+            return [
+              key,
+              {
+                ...value,
+                url: await resolveThreeSixNineAnswer(value.url, apiResponses)
+              }
+            ];
+          }
+          return [key, await resolveThreeSixNineAnswer(value, apiResponses)];
+        })
       )
     );
   }
@@ -420,8 +428,53 @@ function hasDynamicThreeSixNineAnswer(question) {
   return (
     (Array.isArray(question.answers) && question.answers.some(isDynamic)) ||
     isDynamic(question.correctAnswer) ||
-    (question.options && Object.values(question.options).some(isDynamic))
+    (question.options && Object.values(question.options).some((option) =>
+      option && typeof option === 'object' && option.type === 'image'
+        ? isDynamic(option.url)
+        : isDynamic(option)
+    ))
   );
+}
+
+function isThreeSixNineManualOptionRevealEnabled() {
+  const roundSettings = typeof gameConfig !== 'undefined'
+    ? gameConfig?.settings?.threeSixNine
+    : null;
+  if (roundSettings && Object.prototype.hasOwnProperty.call(roundSettings, 'manualOptionReveal')) {
+    return roundSettings.manualOptionReveal === true;
+  }
+  return Array.isArray(perRoundState.questions) &&
+    perRoundState.questions.some((question) => question?.manualOptionReveal === true);
+}
+
+function getThreeSixNineOptionContent(optionValue, legacyOptionType = 'text') {
+  if (optionValue && typeof optionValue === 'object' && optionValue.type === 'image') {
+    return { type: 'image', value: typeof optionValue.url === 'string' ? optionValue.url : '' };
+  }
+  if (optionValue && typeof optionValue === 'object' && optionValue.type === 'text') {
+    return { type: 'text', value: typeof optionValue.text === 'string' ? optionValue.text : '' };
+  }
+  if (typeof optionValue === 'string') {
+    return {
+      type: legacyOptionType === 'image' ? 'image' : 'text',
+      value: optionValue
+    };
+  }
+  return { type: 'text', value: '' };
+}
+
+function getThreeSixNineOptionKeys(question) {
+  const options = question?.options;
+  if (!options || typeof options !== 'object' || Array.isArray(options)) return [];
+  return ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+    .filter((key) => getThreeSixNineOptionContent(options[key], question.optionType).value.trim());
+}
+
+function getThreeSixNineRevealedOptionCount(question) {
+  const optionCount = getThreeSixNineOptionKeys(question).length;
+  if (!isThreeSixNineManualOptionRevealEnabled()) return optionCount;
+  const revealedCount = Number(perRoundState.threeSixNineOptionRevealCount) || 0;
+  return Math.min(Math.max(0, revealedCount), optionCount);
 }
 
 function stopThreeSixNineAnswerRefresh() {
@@ -438,13 +491,8 @@ function renderThreeSixNineQuestionDetails(q) {
   questionHTML += `<div>${q.text}</div>`;
 
   if (qType === 'multiple-choice' && q.options) {
-    const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
-      .filter((key) => q.options[key] !== undefined && q.options[key] !== null && String(q.options[key]).trim());
-    questionHTML += `
-      <div class="multiple-choice-options">
-        ${optionKeys.map((key) => `<div><strong>${key}:</strong> ${q.options[key]}</div>`).join('')}
-      </div>
-      <div class="muted small">Juiste antwoord: ${q.correctAnswer || 'Onbekend'}</div>`;
+    questionHTML += '<div class="multiple-choice-options field-369-options"></div>';
+    questionHTML += `<div class="muted small">Juiste antwoord: ${q.correctAnswer || 'Onbekend'}</div>`;
   }
 
   if (qType === 'doe') {
@@ -474,6 +522,29 @@ function renderThreeSixNineQuestionDetails(q) {
   }
 
   currentQuestionEl.innerHTML = questionHTML;
+  if (qType === 'multiple-choice' && q.options) {
+    const optionList = currentQuestionEl.querySelector('.field-369-options');
+    const optionKeys = getThreeSixNineOptionKeys(q);
+    optionKeys.forEach((key) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;';
+      const label = document.createElement('strong');
+      label.textContent = `${key}:`;
+      const optionContent = getThreeSixNineOptionContent(q.options[key], q.optionType);
+      if (optionContent.type === 'image') {
+        const image = document.createElement('img');
+        image.src = optionContent.value;
+        image.alt = `Afbeelding bij antwoord ${key}`;
+        image.style.cssText = 'max-width:110px;max-height:56px;object-fit:contain;';
+        row.append(label, image);
+      } else {
+        const answer = document.createElement('span');
+        answer.textContent = optionContent.value;
+        row.append(label, answer);
+      }
+      optionList.appendChild(row);
+    });
+  }
 }
 
 function sendThreeSixNineQuestionUpdate(q) {
@@ -503,6 +574,12 @@ function sendThreeSixNineQuestionUpdate(q) {
     photoMediaIndex: perRoundState.mediaQuestionPhotoIndex,
     photoVisible: !!perRoundState.mediaQuestionPhotoVisible,
     options: q.options,
+    optionType: q.optionType || 'text',
+    separatedOptionsLayout: q.separatedOptionsLayout || 'vertical',
+    manualOptionReveal: isThreeSixNineManualOptionRevealEnabled(),
+    revealedOptionCount: getThreeSixNineRevealedOptionCount(q),
+    correctAnswer: q.correctAnswer,
+    isRight: perRoundState.threeSixNineAnswerIsRight === true,
     players
   });
 }
@@ -602,6 +679,8 @@ async function nextThreeSixNineQuestion() {
   perRoundState.loadingQuestion = false;
   perRoundState.currentQuestion = q; 
   currentQuestionIndex++;
+  perRoundState.threeSixNineOptionRevealCount = 0;
+  perRoundState.threeSixNineAnswerIsRight = false;
 
   if (currentQuestionIndex === 1 && typeof hidePresenterScript === 'function') {
     hidePresenterScript();
@@ -666,6 +745,7 @@ function markThreeSixNineAnswer(isRight) {
 
   
   currentPlayer.seconds = Math.max(0, currentPlayer.seconds);
+  perRoundState.threeSixNineAnswerIsRight = isRight === true;
 
   
   sendDisplayUpdate({
@@ -681,6 +761,11 @@ function markThreeSixNineAnswer(isRight) {
     activePlayer: players[activePlayerIndex]?.name || '-',
     activeIndex: activePlayerIndex,
     options: currentQuestion.options,
+    optionType: currentQuestion.optionType || 'text',
+    separatedOptionsLayout: currentQuestion.separatedOptionsLayout || 'vertical',
+    manualOptionReveal: isThreeSixNineManualOptionRevealEnabled(),
+    revealedOptionCount: getThreeSixNineRevealedOptionCount(currentQuestion),
+    correctAnswer: currentQuestion.correctAnswer,
     hasQuestionPhoto: !!questionMedia.photoUrl,
     hasQuestionAudio: !!questionMedia.audioUrl,
     hasQuestionVideo: !!questionMedia.videoUrl,
@@ -693,6 +778,21 @@ function markThreeSixNineAnswer(isRight) {
 
   renderPlayers();
   window.flushPendingStreamerBotHostRequests?.();
+}
+
+function revealNextThreeSixNineOption() {
+  const question = perRoundState.currentQuestion;
+  if (!question || question.type !== 'multiple-choice' || !isThreeSixNineManualOptionRevealEnabled()) {
+    return;
+  }
+
+  const optionCount = getThreeSixNineOptionKeys(question).length;
+  const revealedCount = getThreeSixNineRevealedOptionCount(question);
+  if (revealedCount >= optionCount) return;
+
+  perRoundState.threeSixNineOptionRevealCount = revealedCount + 1;
+  sendThreeSixNineQuestionUpdate(question);
+  renderThreeSixNineControls();
 }
 
 
@@ -740,6 +840,19 @@ function renderThreeSixNineControls() {
     };
 
     controlsHTML += renderMediaButtons(getThreeSixNineMediaItems(q));
+
+    if (qType === 'multiple-choice' && isThreeSixNineManualOptionRevealEnabled()) {
+      const optionCount = getThreeSixNineOptionKeys(q).length;
+      const revealedCount = getThreeSixNineRevealedOptionCount(q);
+      const allOptionsRevealed = revealedCount >= optionCount;
+      controlsHTML += `
+        <button onclick="revealNextThreeSixNineOption()" class="secondary" ${allOptionsRevealed ? 'disabled' : ''}>
+          ${allOptionsRevealed
+            ? 'Alle antwoorden getoond'
+            : `Toon antwoord ${revealedCount + 1}/${optionCount}`}
+        </button>
+      `;
+    }
     
     // Goed/Fout knoppen voor alle types behalve doe en estimation
     if (qType !== 'doe' && qType !== 'estimation') {

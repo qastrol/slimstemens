@@ -748,10 +748,109 @@
     const mcWrapper = document.createElement('div');
     mcWrapper.className = 'compact-grid';
     const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const initialOptionCount = Math.max(4, optionKeys.reduce((count, key, index) => {
+      const optionValue = data.options?.[key];
+      const value = typeof optionValue === 'string'
+        ? optionValue
+        : optionValue && typeof optionValue === 'object'
+          ? typeof optionValue.url === 'string'
+            ? optionValue.url
+            : typeof optionValue.text === 'string'
+              ? optionValue.text
+              : ''
+          : '';
+      return value.trim() ? index + 1 : count;
+    }, 4));
+    const optionCountLabel = document.createElement('label');
+    optionCountLabel.textContent = 'Aantal antwoorden';
+    optionCountLabel.style.gridColumn = '1 / -1';
+    const optionCountSelect = document.createElement('select');
+    optionCountSelect.classList.add('field-369-option-count');
+    for (let count = 4; count <= 8; count += 1) {
+      const option = document.createElement('option');
+      option.value = String(count);
+      option.textContent = String(count);
+      option.selected = count === initialOptionCount;
+      optionCountSelect.appendChild(option);
+    }
+    optionCountLabel.appendChild(optionCountSelect);
+
+    const separatedOptionsLayoutLabel = document.createElement('label');
+    separatedOptionsLayoutLabel.textContent = 'Indeling losse antwoorden';
+    separatedOptionsLayoutLabel.style.gridColumn = '1 / -1';
+    const separatedOptionsLayoutSelect = document.createElement('select');
+    separatedOptionsLayoutSelect.classList.add('field-369-separated-options-layout');
+    [
+      ['vertical', 'Onder elkaar'],
+      ['columns', 'Twee kolommen naast elkaar']
+    ].forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      option.selected = value === (data.separatedOptionsLayout === 'columns' ? 'columns' : 'vertical');
+      separatedOptionsLayoutSelect.appendChild(option);
+    });
+    separatedOptionsLayoutLabel.appendChild(separatedOptionsLayoutSelect);
+
     const optionFields = optionKeys.map((key) => {
-      const field = createTextField(`Optie ${key}`, data.options?.[key] || '');
-      field.input.classList.add(`field-369-option-${key.toLowerCase()}`);
-      return field;
+      const optionValue = data.options?.[key];
+      const legacyImageOption = data.optionType === 'image';
+      const optionType = optionValue && typeof optionValue === 'object' && optionValue.type === 'image'
+        ? 'image'
+        : legacyImageOption
+          ? 'image'
+          : 'text';
+      const textValue = typeof optionValue === 'string' && !legacyImageOption
+        ? optionValue
+        : optionValue?.type === 'text'
+          ? optionValue.text || ''
+          : '';
+      const imageValue = optionValue && typeof optionValue === 'object' && optionValue.type === 'image'
+        ? optionValue.url || ''
+        : legacyImageOption && typeof optionValue === 'string'
+          ? optionValue
+          : '';
+      const optionField = document.createElement('div');
+      optionField.className = 'field-369-option-field';
+      const optionTypeLabel = document.createElement('label');
+      optionTypeLabel.textContent = `Antwoordtype ${key}`;
+      const optionTypeSelect = document.createElement('select');
+      optionTypeSelect.classList.add(`field-369-option-type-${key.toLowerCase()}`);
+      [
+        ['text', 'Tekst'],
+        ['image', 'Afbeelding']
+      ].forEach(([value, label]) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        optionTypeSelect.appendChild(option);
+      });
+      optionTypeSelect.value = optionType;
+      optionTypeLabel.appendChild(optionTypeSelect);
+
+      const textField = createTextField(`Tekstantwoord ${key}`, textValue);
+      textField.input.classList.add(`field-369-option-${key.toLowerCase()}`);
+      const imageField = createMediaInput(
+        `Afbeelding optie ${key}`,
+        imageValue,
+        'media/369/answers',
+        {
+          placeholder: `media/369/answers/optie-${key.toLowerCase()}`,
+          uploadAccept: 'image/*',
+          uploadTitle: `Kies afbeelding voor optie ${key}`
+        }
+      );
+      imageField.pathInput.classList.add(`field-369-option-image-${key.toLowerCase()}`);
+      optionField.append(optionTypeLabel, textField.label, imageField.wrapper);
+      const optionFieldData = { key, optionField, optionTypeSelect, textField, imageField };
+      const updateOptionTypeVisibility = () => {
+        const useImage = optionTypeSelect.value === 'image';
+        textField.label.style.display = useImage ? 'none' : '';
+        imageField.wrapper.style.display = useImage ? '' : 'none';
+      };
+      optionTypeSelect.addEventListener('change', updateOptionTypeVisibility);
+      updateOptionTypeVisibility();
+      return optionFieldData;
     });
 
     const correctLabel = document.createElement('label');
@@ -769,6 +868,23 @@
     correctSelect.classList.add('field-369-correct');
     correctLabel.appendChild(correctSelect);
 
+    function updateOptionCountVisibility() {
+      const visibleOptionCount = Number(optionCountSelect.value);
+      optionFields.forEach((field, index) => {
+        field.optionField.style.display = index < visibleOptionCount ? '' : 'none';
+      });
+      separatedOptionsLayoutLabel.style.display = visibleOptionCount >= 5 ? '' : 'none';
+      Array.from(correctSelect.options).forEach((option, index) => {
+        option.hidden = index >= visibleOptionCount;
+      });
+      if (optionKeys.indexOf(correctSelect.value) >= visibleOptionCount) {
+        correctSelect.value = 'A';
+      }
+    }
+
+    optionCountSelect.addEventListener('change', updateOptionCountVisibility);
+    updateOptionCountVisibility();
+
     const shuffleOptionsLabel = document.createElement('label');
     const shuffleOptionsCheckbox = document.createElement('input');
     shuffleOptionsCheckbox.type = 'checkbox';
@@ -777,7 +893,9 @@
     shuffleOptionsLabel.append(shuffleOptionsCheckbox, document.createTextNode(' Antwoorden husselen'));
 
     mcWrapper.append(
-      ...optionFields.map((field) => field.label),
+      optionCountLabel,
+      separatedOptionsLayoutLabel,
+      ...optionFields.map((field) => field.optionField),
       correctLabel,
       shuffleOptionsLabel
     );
@@ -875,7 +993,7 @@
 
       const typeDescriptions = {
         classic: 'classic: standaard open vraag.',
-        'multiple-choice': 'multiple-choice: gesloten vraag met vier opties (ABCD). Optioneel met foto/audio/video.',
+        'multiple-choice': 'multiple-choice: gesloten vraag met 4 tot 8 opties, met tekst- of afbeeldingsantwoorden. Optioneel met foto/audio/video.',
         doe: 'doe: Een doevraag, de kandidaten krijgen een opdracht en de presentator / jury / chat bepaald wie de opdracht het beste heeft uitgevoerd.',
         estimation: 'estimation: Schattingsvraag, de kandidaat die het dichtste bij het juiste antwoord zit wint de vraag.'
       };
@@ -1227,7 +1345,8 @@
       },
       threeSixNine: {
         shuffle: !!document.getElementById('shuffle369').checked,
-        maxQuestions: Math.max(1, parseInt(document.getElementById('maxQuestions369').value, 10) || 12)
+        maxQuestions: Math.max(1, parseInt(document.getElementById('maxQuestions369').value, 10) || 12),
+        manualOptionReveal: !!document.getElementById('manualOptionReveal369')?.checked
       },
       opendeur: {
         shuffle: !!document.getElementById('shuffleOpenDeur').checked,
@@ -1335,14 +1454,32 @@
       const remarks = item.querySelector('.field-369-remarks')?.value?.trim();
 
       if (type === 'multiple-choice') {
-        const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+        const optionCount = Number(item.querySelector('.field-369-option-count')?.value || 4);
+        const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].slice(0, optionCount);
         const options = Object.fromEntries(optionKeys
-          .map((key) => [key, item.querySelector(`.field-369-option-${key.toLowerCase()}`)?.value?.trim() || ''])
+          .map((key) => {
+            const optionType = item.querySelector(`.field-369-option-type-${key.toLowerCase()}`)?.value;
+            const value = optionType === 'image'
+              ? normalizePath(item.querySelector(`.field-369-option-image-${key.toLowerCase()}`)?.value || '')
+              : item.querySelector(`.field-369-option-${key.toLowerCase()}`)?.value?.trim() || '';
+            return [
+              key,
+              value && optionType === 'image'
+                ? { type: 'image', url: value }
+                : value
+            ];
+          })
           .filter(([, value]) => value));
         if (Object.keys(options).length < 4) {
-          throw new Error(`3-6-9 vraag ${index + 1}: vul minimaal vier meerkeuzeantwoorden in.`);
+          throw new Error(`3-6-9 vraag ${index + 1}: vul minimaal vier meerkeuzeantwoorden in met tekst of een afbeelding.`);
         }
         q.options = options;
+        if (optionCount >= 5) {
+          q.separatedOptionsLayout =
+            item.querySelector('.field-369-separated-options-layout')?.value === 'columns'
+              ? 'columns'
+              : 'vertical';
+        }
         q.correctAnswer = item.querySelector('.field-369-correct')?.value || 'A';
         if (!options[q.correctAnswer]) {
           throw new Error(`3-6-9 vraag ${index + 1}: het juiste antwoord moet een ingevulde optie zijn.`);
@@ -1773,6 +1910,17 @@
     }
 
     setCheckboxValue('shuffle369', config?.settings?.threeSixNine?.shuffle !== false);
+    const hasLegacyManualOptionReveal = Array.isArray(config?.threeSixNine) &&
+      config.threeSixNine.some((question) => question?.manualOptionReveal === true);
+    const threeSixNineSettings = config?.settings?.threeSixNine;
+    const hasGlobalManualOptionRevealSetting = threeSixNineSettings &&
+      Object.prototype.hasOwnProperty.call(threeSixNineSettings, 'manualOptionReveal');
+    setCheckboxValue(
+      'manualOptionReveal369',
+      hasGlobalManualOptionRevealSetting
+        ? threeSixNineSettings.manualOptionReveal === true
+        : hasLegacyManualOptionReveal
+    );
     setCheckboxValue('shuffleOpenDeur', config?.settings?.opendeur?.shuffle !== false);
     setCheckboxValue('animateOpenDeurQuestionerSelection', config?.settings?.opendeur?.animateQuestionerSelection !== false);
     setCheckboxValue('shufflePuzzel', config?.settings?.puzzel?.shuffle !== false);

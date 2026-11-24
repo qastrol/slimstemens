@@ -616,6 +616,36 @@ async function remapConfigMediaFromZip(config, zip, electronZipImportId = null) 
           question.afterVideoUrl = afterVideoResult.mapped;
         }
       }
+
+      if (question.options && typeof question.options === 'object' && !Array.isArray(question.options)) {
+        await mapWithConcurrency(Object.entries(question.options), async ([optionKey, option]) => {
+          const isImageObject = option && typeof option === 'object' && option.type === 'image';
+          const isLegacyImageString = question.optionType === 'image' && typeof option === 'string';
+          if (!isImageObject && !isLegacyImageString) {
+            return;
+          }
+
+          const imagePath = isImageObject ? option.url || option.src : option;
+          if (typeof imagePath !== 'string' || !imagePath.trim()) {
+            return;
+          }
+
+          const result = await tryMapPath(
+            imagePath,
+            `3-6-9 vraag ${questionIndex + 1} antwoord ${optionKey} afbeelding`
+          );
+          if (!result.found || !result.mapped) {
+            return;
+          }
+
+          if (isImageObject) {
+            option.url = result.mapped;
+            delete option.src;
+          } else {
+            question.options[optionKey] = result.mapped;
+          }
+        });
+      }
     });
   }
 
@@ -942,6 +972,25 @@ function collectMediaPathChecks(config) {
           path
         });
       });
+
+      if (question?.options && typeof question.options === 'object' && !Array.isArray(question.options)) {
+        Object.entries(question.options).forEach(([optionKey, option]) => {
+          const imagePath = option && typeof option === 'object' && option.type === 'image'
+            ? option.url || option.src
+            : question.optionType === 'image' && typeof option === 'string'
+              ? option
+              : '';
+          if (typeof imagePath !== 'string' || !imagePath.trim()) {
+            return;
+          }
+
+          checks.push({
+            round: 'threeSixNine',
+            label: `3-6-9 vraag ${questionIndex + 1} antwoord ${optionKey} afbeelding`,
+            path: imagePath.trim()
+          });
+        });
+      }
     });
   }
 

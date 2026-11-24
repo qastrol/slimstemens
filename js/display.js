@@ -1126,10 +1126,6 @@ function handleAudioMessage(data) {
         lobbyStandingsRevealed = false;
         if (Array.isArray(data.players)) players = data.players;
         if (showingStandings) {
-          const standingsRoundName = document.getElementById('standingsRoundName');
-          if (standingsRoundName) {
-            standingsRoundName.textContent = getCanonicalRoundDisplayName(data.roundName || currentRoundDisplayName) || '-';
-          }
           const presenterOverlay = document.getElementById('presenterOverlay');
           const juryOverlay = document.getElementById('juryOverlay');
           if (presenterOverlay) presenterOverlay.style.display = 'none';
@@ -1176,7 +1172,7 @@ function handleAudioMessage(data) {
       }
 
       case 'three_six_nine_options_perspective': {
-        const allowedModes = new Set(['together', 'question-quarter', 'mini-lobby']);
+        const allowedModes = new Set(['together', 'question-quarter', 'mini-lobby', 'fullscreen']);
         if (allowedModes.has(data.mode)) {
           threeSixNineOptionsPerspectiveMode = data.mode;
           const scene = document.getElementById('scene-round-369');
@@ -1634,6 +1630,76 @@ function adjustQuestionFontSize(questionElement, text) {
     questionElement.style.fontSize = `${fontSize}em`;
   }
 
+function getThreeSixNineDisplayOptionContent(value, legacyOptionType) {
+  if (value && typeof value === 'object' && value.type === 'image') {
+    return { type: 'image', value: typeof value.url === 'string' ? value.url : '' };
+  }
+  if (value && typeof value === 'object' && value.type === 'text') {
+    return { type: 'text', value: typeof value.text === 'string' ? value.text : '' };
+  }
+  if (typeof value === 'string') {
+    return {
+      type: legacyOptionType === 'image' ? 'image' : 'text',
+      value
+    };
+  }
+  return { type: 'text', value: typeof value === 'number' ? String(value) : '' };
+}
+
+function createThreeSixNineOptionList(
+  options,
+  legacyOptionType,
+  revealedOptionCount = null,
+  correctAnswer = null,
+  isRight = false
+) {
+  const optionEntries = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+    .map((key) => [key, getThreeSixNineDisplayOptionContent(options[key], legacyOptionType)])
+    .filter(([, content]) => content.value.trim());
+  const visibleOptionEntries = Number.isInteger(revealedOptionCount)
+    ? optionEntries.slice(0, Math.max(0, revealedOptionCount))
+    : optionEntries;
+  const optionsList = document.createElement('div');
+  optionsList.className = 'multiple-choice-options';
+  optionsList.dataset.optionCount = String(optionEntries.length);
+  const containsImages = optionEntries.some(([, content]) => content.type === 'image');
+  const containsText = optionEntries.some(([, content]) => content.type === 'text');
+  optionsList.dataset.optionType = containsImages
+    ? containsText ? 'mixed' : 'image'
+    : 'text';
+  optionsList.classList.toggle('has-image-options', containsImages);
+
+  visibleOptionEntries.forEach(([key, content]) => {
+    const option = document.createElement('div');
+    const label = document.createElement('span');
+    label.className = 'multiple-choice-option-key';
+    label.textContent = `${key})`;
+    const isCorrectAnswer = isRight && key === correctAnswer;
+    if (isCorrectAnswer) {
+      label.classList.add('is-correct-answer');
+    }
+    option.appendChild(label);
+
+    if (content.type === 'image') {
+      const image = document.createElement('img');
+      image.src = content.value;
+      image.alt = `Afbeelding bij antwoord ${key}`;
+      option.appendChild(image);
+    } else {
+      const answer = document.createElement('span');
+      if (isCorrectAnswer) {
+        answer.classList.add('is-correct-answer');
+      }
+      answer.textContent = content.value;
+      option.appendChild(answer);
+    }
+
+    optionsList.appendChild(option);
+  });
+
+  return optionsList;
+}
+
 function renderThreeSixNine(data){
     const playersForRender = Array.isArray(data.players) ? data.players : players;
     if (Array.isArray(data.players)) {
@@ -1694,6 +1760,10 @@ function renderThreeSixNine(data){
     const answersContainer = document.getElementById('threeSixNineAnswersContainer');
     const scene = document.getElementById('scene-round-369');
     if (scene) scene.dataset.optionsPerspective = threeSixNineOptionsPerspectiveMode;
+    if (scene) {
+      scene.dataset.separatedOptionsLayout =
+        data.separatedOptionsLayout === 'columns' ? 'columns' : 'vertical';
+    }
     if (photoContainer) {
       if (scene) scene.dataset.photoPerspective = threeSixNineImagePerspectiveMode;
       if (isNewQuestion) {
@@ -1875,39 +1945,40 @@ function renderThreeSixNine(data){
         const activePlayerName = data.activePlayer || '-';
         const qType = data.questionType || 'classic';
         const photoMedia = resolveMedia(lastThreeSixNineData);
+        const revealedOptionCount = data.manualOptionReveal === true &&
+          Number.isFinite(data.revealedOptionCount)
+            ? Math.max(0, data.revealedOptionCount)
+            : null;
 
         roundStatusEl.textContent = `Beurt: ${activePlayerName} | Vraag ${data.currentQuestionIndex} van ${data.maxQuestions}`;
         
         // Render vraag op basis van type
         let questionHTML = '';
+        let questionOptionsList = null;
         
         // Vraag tekst
         questionHTML += `<div>${qText}</div>`;
         
         // Multiple choice opties
         if (qType === 'multiple-choice' && data.options) {
-            const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
-              .filter((key) => data.options[key] !== undefined && data.options[key] !== null && String(data.options[key]).trim());
-            questionHTML += `<div class="multiple-choice-options" data-option-count="${optionKeys.length}">`;
-            for (const key of optionKeys) {
-                questionHTML += `<div>${key}) ${data.options[key]}</div>`;
-            }
-            questionHTML += '</div>';
+            questionOptionsList = createThreeSixNineOptionList(
+              data.options,
+              data.optionType,
+              revealedOptionCount,
+              data.correctAnswer,
+              data.isRight === true
+            );
         }
         if (answersContainer) {
           answersContainer.replaceChildren();
           if (qType === 'multiple-choice' && data.options) {
-            const optionsList = document.createElement('div');
-            optionsList.className = 'multiple-choice-options';
-            const optionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
-              .filter((key) => data.options[key] !== undefined && data.options[key] !== null && String(data.options[key]).trim());
-            optionsList.dataset.optionCount = String(optionKeys.length);
-            for (const key of optionKeys) {
-              const option = document.createElement('div');
-              option.textContent = `${key}) ${data.options[key]}`;
-              optionsList.appendChild(option);
-            }
-            answersContainer.appendChild(optionsList);
+            answersContainer.appendChild(createThreeSixNineOptionList(
+              data.options,
+              data.optionType,
+              revealedOptionCount,
+              data.correctAnswer,
+              data.isRight === true
+            ));
             answersContainer.style.display =
               threeSixNineOptionsPerspectiveMode === 'together' ? 'none' : 'flex';
           } else {
@@ -1944,6 +2015,9 @@ function renderThreeSixNine(data){
         }
 
         roundQuestionEl.innerHTML = questionHTML;
+        if (questionOptionsList) {
+          roundQuestionEl.appendChild(questionOptionsList);
+        }
         
         // Pas font-size aan op basis van vraaglengte
         if (qType === 'multiple-choice') {
@@ -2366,6 +2440,7 @@ document.getElementById('od-antwoord-teller').textContent = `Geraden Antwoorden:
                 </div>
             `;
         }).join('');
+        fitCompactPlayerNamesWhenReady(timerBarContainer);
     }
     renderOpenDeurActiveScore(data);
     renderQuestionQuarterPerspective();
@@ -2414,6 +2489,47 @@ function flashDisplayMessage(text, type){
     setTimeout(()=>{ msg.style.display='none'; }, 1200);
 }
 
+const compactPlayerBars = new Map();
+const compactPlayerBarObserver = new ResizeObserver(entries => {
+    entries.forEach(entry => fitCompactPlayerNames(entry.target));
+});
+
+function fitCompactPlayerNames(container) {
+    if (!container.clientWidth) return;
+
+    const names = Array.from(container.querySelectorAll('.player-card .player-name'));
+    names.forEach(name => {
+        name.style.removeProperty('font-size');
+        name.style.removeProperty('transform');
+    });
+    names.sort((a, b) => (b.scrollWidth - b.clientWidth) - (a.scrollWidth - a.clientWidth));
+    for (let pass = 0; pass < names.length; pass++) {
+        names.forEach(name => {
+            if (name.scrollWidth > name.clientWidth && name.clientWidth > 0) {
+                const fontSize = parseFloat(getComputedStyle(name).fontSize);
+                name.style.fontSize = `${fontSize * name.clientWidth / name.scrollWidth}px`;
+            }
+        });
+    }
+    names.forEach(name => {
+        if (name.scrollWidth > name.clientWidth && name.clientWidth > 0) {
+            name.style.transform = `scaleX(${name.clientWidth / name.scrollWidth})`;
+        }
+    });
+}
+
+function fitCompactPlayerNamesWhenReady(container) {
+    if (!container.classList.contains('players-bar-compact')) return;
+    const previousContainer = compactPlayerBars.get(container.id);
+    if (previousContainer !== container) {
+        if (previousContainer) compactPlayerBarObserver.unobserve(previousContainer);
+        compactPlayerBars.set(container.id, container);
+        compactPlayerBarObserver.observe(container);
+    }
+    fitCompactPlayerNames(container);
+    document.fonts.ready.then(() => fitCompactPlayerNames(container));
+}
+
 function renderPlayersBarCompact(players, activeIndex, containerId) {
     const container = document.getElementById(containerId);
     if (!container || !players) return;
@@ -2426,6 +2542,7 @@ function renderPlayersBarCompact(players, activeIndex, containerId) {
             <div class="player-seconds">${p.seconds}</div>
         </div>
     `).join('');
+    fitCompactPlayerNamesWhenReady(container);
 }
 
 function renderFinaleStandingsPlayers(playersData, containerId) {
@@ -2457,7 +2574,7 @@ function renderStandings(playersData) {
     return;
   }
 
-  renderMiniLobby(playersData, 'standingsMiniLobby');
+  renderLobby(playersData, 'standingsLobbyPlayerImages');
   renderPlayersBarUniversal(null, null, 'standingsPlayersBar');
 }
 
@@ -4257,6 +4374,11 @@ function handleUniversalPerspectiveChange(data) {
     }
   }
 
+  if (data.playerIndex !== null && data.playerIndex !== undefined && showingStandings) {
+    showingStandings = false;
+    updateScene(currentScene);
+  }
+
   clearUniversalPerspective();
   renderOpenDeurActiveScore(openDeurActiveScoreData);
   renderPuzzelActiveScore(puzzelActiveScoreData);
@@ -4275,9 +4397,7 @@ function handleUniversalPerspectiveChange(data) {
   const scene = document.getElementById(
     showingLobbyStandings
       ? 'scene-lobby-standings'
-      : showingStandings
-        ? 'scene-standings'
-        : `scene-${currentScene}`
+      : `scene-${currentScene}`
   );
   if (!scene) return;
 

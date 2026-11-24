@@ -294,7 +294,10 @@
                   data-perspective-hotkey-index="5" aria-pressed="false">Antwoorden in vraagkwartier</button>
                 <button class="secondary three-six-nine-options-perspective" type="button"
                   data-options-perspective="mini-lobby" data-perspective-hotkey-group="threeSixNine"
-                  data-perspective-hotkey-index="6" aria-pressed="false">Antwoorden boven mini-lobby</button>
+                  data-perspective-hotkey-index="6" aria-pressed="false">Boven mini-lobby</button>
+                <button class="secondary three-six-nine-options-perspective" type="button"
+                  data-options-perspective="fullscreen" data-perspective-hotkey-group="threeSixNine"
+                  data-perspective-hotkey-index="7" aria-pressed="false">Fullscreen antwoorden</button>
               </div>
             </div>
             <button id="fullScenePerspectiveBtn" class="secondary" type="button" style="display:none;"
@@ -2220,7 +2223,7 @@
         setThreeSixNineImagePerspective('mini-lobby', false);
       };
       function setThreeSixNineOptionsPerspective(mode) {
-        const allowedModes = ['together', 'question-quarter', 'mini-lobby'];
+        const allowedModes = ['together', 'question-quarter', 'mini-lobby', 'fullscreen'];
         if (!allowedModes.includes(mode)) return;
         threeSixNineOptionsPerspectiveMode = mode;
         updatePerspectiveMenu();

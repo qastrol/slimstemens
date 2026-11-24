@@ -360,6 +360,7 @@ updateAnswerButton(answerIndex);
     if (currentQuestion.foundAnswers.length === currentQuestion.answers.length) {
         
         stopLoopTimer(); 
+        prepareNextCollectiefStarterForDisplay();
         sendCollectiefDisplayUpdate('update', 'scene-round-collectief-main');
         flash(`Alle antwoorden gevonden. ${currentPlayer.name} was de laatste vinder.`, 'success');
         if (perRoundState.collectief.currentQuestionIndex + 1 >= perRoundState.collectief.questions.length) {
@@ -412,6 +413,7 @@ function passCollectief(isScoreAnnounced = false) {
         
         flash('Iedereen is geweest. Einde van dit fragment.', 'info');
         
+        prepareNextCollectiefStarterForDisplay();
         
         sendCollectiefDisplayUpdate('update', 'scene-round-collectief-main');
         
@@ -438,6 +440,29 @@ function updateAnswerButton(answerIndex) {
     btn.disabled = true;
 }
 
+function getNextCollectiefStarterIndex() {
+    const started = perRoundState.collectief.startedPlayerIndices || [];
+    const availableToStart = players
+        .map((p, i) => ({ index: i, seconds: p.seconds }))
+        .filter(p => !started.includes(p.index))
+        .sort((a, b) => a.seconds - b.seconds || a.index - b.index);
+
+    return availableToStart.length > 0
+        ? availableToStart[0].index
+        : players
+            .map((p, i) => ({ index: i, seconds: p.seconds }))
+            .sort((a, b) => a.seconds - b.seconds || a.index - b.index)[0].index;
+}
+
+function prepareNextCollectiefStarterForDisplay() {
+    if (perRoundState.collectief.currentQuestionIndex + 1 >= perRoundState.collectief.questions.length) {
+        return;
+    }
+
+    activePlayerIndex = getNextCollectiefStarterIndex();
+    highlightActive();
+}
+
 function nextCollectiefQuestion() {
     stopLoopTimer();
     
@@ -445,23 +470,7 @@ function nextCollectiefQuestion() {
     
     if (perRoundState.collectief.currentQuestionIndex < perRoundState.collectief.questions.length) {
         perRoundState.collectief.currentStarterTurn = (perRoundState.collectief.currentStarterTurn || 0) + 1;
-
-        // Kies dynamisch de kandidaat die nog NIET gestart is met de LAAGSTE actuele score:
-        const started = perRoundState.collectief.startedPlayerIndices || [];
-        const availableToStart = players
-            .map((p, i) => ({ index: i, seconds: p.seconds }))
-            .filter(p => !started.includes(p.index))
-            .sort((a, b) => a.seconds - b.seconds || a.index - b.index);
-
-        if (availableToStart.length > 0) {
-            activePlayerIndex = availableToStart[0].index;
-        } else {
-            // Als iedereen al een keer gestart is, neem de kandidaat met de allerlaagste actuele score
-            activePlayerIndex = players
-                .map((p, i) => ({ index: i, seconds: p.seconds }))
-                .sort((a, b) => a.seconds - b.seconds || a.index - b.index)[0].index;
-        }
-
+        activePlayerIndex = getNextCollectiefStarterIndex();
         if (!perRoundState.collectief.startedPlayerIndices) {
             perRoundState.collectief.startedPlayerIndices = [];
         }

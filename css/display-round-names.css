@@ -1659,6 +1659,27 @@ body :is(
   font-size: 4em;
 }
 
+.players-bar-compact {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.players-bar-compact .player-card {
+  min-width: 100px;
+}
+
+#puzzelActivePlayersBar .player-card {
+  min-width: 90px;
+}
+
+.players-bar-compact .player-name {
+  max-width: 100%;
+  white-space: nowrap;
+}
+
 .players-bar-compact .player-seconds,
 #finalePrePlayersBar .player-seconds {
   aspect-ratio: 5 / 3;
