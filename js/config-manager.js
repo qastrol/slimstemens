@@ -1255,6 +1255,10 @@ function getDefaultConfig() {
         forceStreamerBot: false,
         streamerBotUrl: "ws://127.0.0.1:8080/"
       },
+      streamerBotDonations: {
+        enabled: false,
+        startTime: ""
+      },
       galerij: {
         showLobbyDuringFill: false
       },

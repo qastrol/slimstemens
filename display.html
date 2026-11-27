@@ -693,6 +693,11 @@
     <div id="universalMediaOverlay" class="universal-media-overlay" hidden aria-hidden="true">
       <img id="universalMediaImage" alt="Universele afbeelding" />
       <video id="universalMediaVideo" playsinline></video>
+      <section id="donationOverviewDisplay" class="donation-overview-display" hidden aria-labelledby="donationOverviewDisplayHeading">
+        <h1 id="donationOverviewDisplayHeading">Donatie-overzicht</h1>
+        <ul id="donationOverviewDisplayList"></ul>
+        <p>Totaal: <strong id="donationOverviewDisplayTotal">€ 0,00</strong></p>
+      </section>
     </div>
     <div id="flashMessage"></div>
     <div id="hostAnswerRevealOverlay" class="host-answer-reveal" role="status" aria-live="assertive" hidden>
@@ -723,6 +728,6 @@
       })();
     </script>
     <script src="js/config-manager.js"></script>
-    <script src="js/display.js"></script>
+    <script src="js/display.js?v=4"></script>
 </body>
 </html>

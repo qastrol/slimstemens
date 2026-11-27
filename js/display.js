@@ -94,6 +94,10 @@ function stopUniversalMediaPlayback() {
 
   const overlay = document.getElementById('universalMediaOverlay');
   const image = document.getElementById('universalMediaImage');
+  const donationOverview = document.getElementById('donationOverviewDisplay');
+  if (donationOverview) {
+    donationOverview.hidden = true;
+  }
   if (image) {
     image.onerror = null;
     image.removeAttribute('src');
@@ -104,6 +108,107 @@ function stopUniversalMediaPlayback() {
     overlay.removeAttribute('data-media-type');
     overlay.removeAttribute('data-media-presentation');
   }
+}
+
+function handleDonationOverviewUpdate(data) {
+  const overlay = document.getElementById('universalMediaOverlay');
+  const overview = document.getElementById('donationOverviewDisplay');
+  if (data.action === 'hide') {
+    if (overlay?.dataset.mediaType === 'donation-overview') {
+      stopUniversalMediaPlayback();
+    }
+    return;
+  }
+
+  if (data.action !== 'show' || !overlay || !overview) {
+    console.warn('Donatie-overzicht niet getoond: ongeldige display-update ontvangen.');
+    return;
+  }
+
+  if (universalMediaActiveId) {
+    finishUniversalMediaPlayback(universalMediaActiveId);
+  } else {
+    stopUniversalMediaPlayback();
+  }
+
+  const donorList = document.getElementById('donationOverviewDisplayList');
+  const total = document.getElementById('donationOverviewDisplayTotal');
+  if (!donorList || !total) {
+    console.error('Donatie-overzicht ontbreekt in het display-document.');
+    return;
+  }
+
+  donorList.replaceChildren();
+  let totalCents = 0;
+  const donations = Array.isArray(data.donations) ? data.donations : [];
+  donations.forEach(donation => {
+    if (!donation || typeof donation.name !== 'string' || !Number.isSafeInteger(donation.amountCents)) {
+      return;
+    }
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = donation.name;
+    const amount = document.createElement('span');
+    amount.textContent = donationOverviewCurrencyFormatter.format(donation.amountCents / 100);
+    item.append(name, amount);
+    donorList.appendChild(item);
+    totalCents += donation.amountCents;
+  });
+
+  if (donorList.children.length === 0) {
+    const emptyItem = document.createElement('li');
+    const emptyMessage = document.createElement('span');
+    emptyMessage.textContent = 'Nog geen donaties ontvangen.';
+    emptyItem.appendChild(emptyMessage);
+    donorList.appendChild(emptyItem);
+  }
+  total.textContent = donationOverviewCurrencyFormatter.format(totalCents / 100);
+  overview.hidden = false;
+  overlay.dataset.mediaType = 'donation-overview';
+  overlay.removeAttribute('data-media-presentation');
+  overlay.hidden = false;
+  overlay.setAttribute('aria-hidden', 'false');
+  fitDonationOverview(donorList);
+}
+
+const donationOverviewCurrencyFormatter = new Intl.NumberFormat('nl-NL', {
+  style: 'currency',
+  currency: 'EUR'
+});
+
+function fitDonationOverview(donorList) {
+  const rows = Array.from(donorList.children);
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  const fontFamily = getComputedStyle(donorList).fontFamily;
+  if (context) context.font = `600 100px ${fontFamily}`;
+  const widestRowEm = rows.reduce((widest, row) => {
+    const spans = Array.from(row.querySelectorAll('span'));
+    const width = spans.reduce((totalWidth, span) => {
+      const textWidth = context
+        ? context.measureText(span.textContent).width / 100
+        : span.textContent.length * 0.55;
+      return totalWidth + textWidth;
+    }, 0);
+    return Math.max(widest, width + (spans.length > 1 ? 0.6 : 0));
+  }, 1) * 1.08;
+  const availableWidth = donorList.clientWidth;
+  const availableHeight = donorList.clientHeight;
+  const maxColumns = Math.min(16, Math.max(1, rows.length));
+  let bestLayout = { columns: 1, fontSize: 0.1 };
+
+  for (let columns = 1; columns <= maxColumns; columns++) {
+    const rowCount = Math.ceil(rows.length / columns);
+    const widthFontSize = availableWidth / (columns * widestRowEm + (columns - 1) * 1.2);
+    const heightFontSize = availableHeight / (rowCount * 1.5);
+    const fontSize = Math.min(34, widthFontSize, heightFontSize);
+    if (fontSize > bestLayout.fontSize) {
+      bestLayout = { columns, fontSize };
+    }
+  }
+
+  donorList.style.setProperty('--donation-overview-columns', String(bestLayout.columns));
+  donorList.style.setProperty('--donation-overview-font-size', `${bestLayout.fontSize}px`);
 }
 
 function finishUniversalMediaPlayback(mediaId) {
@@ -680,6 +785,9 @@ function connectWebSocket() {
         break;
       case 'universal_media':
         handleUniversalMediaUpdate(data);
+        break;
+      case 'donation_overview':
+        handleDonationOverviewUpdate(data);
         break;
       case 'host_answer_reveal':
         showHostAnswerReveal(data.answer);

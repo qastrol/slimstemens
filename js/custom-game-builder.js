@@ -295,6 +295,24 @@
     if (streamerBotUrlOptions) {
       streamerBotUrlOptions.style.display = hostCheatsEnabled && forceStreamerBotEnabled ? '' : 'none';
     }
+    const streamerBotDonationTrackingOptions = document.getElementById('settingStreamerBotDonationTrackingOptions');
+    if (streamerBotDonationTrackingOptions) {
+      streamerBotDonationTrackingOptions.style.display =
+        hostCheatsEnabled && forceStreamerBotEnabled ? '' : 'none';
+    }
+    const donationTrackingEnabled =
+      hostCheatsEnabled &&
+      forceStreamerBotEnabled &&
+      !!document.getElementById('settingStreamerBotDonationTracking')?.checked;
+    const donationStartTimeOptions = document.getElementById('settingStreamerBotDonationStartTimeOptions');
+    const donationStartTimeEnabled = document.getElementById('settingStreamerBotDonationStartTimeEnabled');
+    const donationStartTimeInput = document.getElementById('settingStreamerBotDonationStartTime');
+    if (donationStartTimeOptions) {
+      donationStartTimeOptions.style.display = donationTrackingEnabled ? '' : 'none';
+    }
+    if (donationStartTimeInput) {
+      donationStartTimeInput.disabled = !donationTrackingEnabled || !donationStartTimeEnabled?.checked;
+    }
 
     updatePrefillVisibility();
   }
@@ -1273,6 +1291,12 @@
   function getSettings() {
     const discordWebhookEnabled = !!document.getElementById('discordWebhookEnabled')?.checked;
     const forceStreamerBot = !!document.getElementById('settingForceStreamerBot')?.checked;
+    const donationTrackingEnabled =
+      forceStreamerBot && !!document.getElementById('settingStreamerBotDonationTracking')?.checked;
+    const donationStartTimeEnabled =
+      donationTrackingEnabled &&
+      !!document.getElementById('settingStreamerBotDonationStartTimeEnabled')?.checked;
+    const donationStartTime = document.getElementById('settingStreamerBotDonationStartTime')?.value || '';
     const streamerBotUrl = document.getElementById('settingStreamerBotUrl')?.value?.trim() || 'ws://127.0.0.1:8080/';
     const settings = {
       branding: {
@@ -1300,6 +1324,12 @@
           forceStreamerBot,
         forceStreamerBot,
         ...(forceStreamerBot ? { streamerBotUrl } : {})
+      },
+      streamerBotDonations: {
+        enabled: donationTrackingEnabled,
+        startTime: donationStartTimeEnabled && /^([01]\d|2[0-3]):[0-5]\d$/.test(donationStartTime)
+          ? donationStartTime
+          : ''
       },
       universalMedia: {
         allowRuntimeUploads: !!document.getElementById('allowUniversalMediaUploads')?.checked
@@ -1834,6 +1864,22 @@
       !!config?.settings?.hostCheats?.enabled || forceStreamerBot
     );
     setCheckboxValue('settingForceStreamerBot', forceStreamerBot);
+    setCheckboxValue(
+      'settingStreamerBotDonationTracking',
+      forceStreamerBot && config?.settings?.streamerBotDonations?.enabled === true
+    );
+    const donationStartTime = config?.settings?.streamerBotDonations?.startTime;
+    setCheckboxValue(
+      'settingStreamerBotDonationStartTimeEnabled',
+      typeof donationStartTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(donationStartTime)
+    );
+    const donationStartTimeInput = document.getElementById('settingStreamerBotDonationStartTime');
+    if (donationStartTimeInput) {
+      donationStartTimeInput.value =
+        typeof donationStartTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(donationStartTime)
+          ? donationStartTime
+          : '18:00';
+    }
     const streamerBotUrlInput = document.getElementById('settingStreamerBotUrl');
     if (streamerBotUrlInput) {
       streamerBotUrlInput.value = config?.settings?.hostCheats?.streamerBotUrl || 'ws://127.0.0.1:8080/';
@@ -2015,6 +2061,8 @@
     }
     updateSettingsVisibility();
   });
+  document.getElementById('settingStreamerBotDonationTracking')?.addEventListener('change', updateSettingsVisibility);
+  document.getElementById('settingStreamerBotDonationStartTimeEnabled')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('prefillPlayersEnabled')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('prefillPlayerCount')?.addEventListener('change', updateSettingsVisibility);
   document.getElementById('discordWebhookEnabled')?.addEventListener('change', updateSettingsVisibility);

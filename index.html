@@ -515,6 +515,9 @@
         <div id="universalMediaPanel" style="display:none;">
           <h4>Media</h4>
           <div id="universalMediaList" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+          <button id="donationOverviewBtn" type="button" style="display:none;margin-top:8px;">
+            Donatie-overzicht tonen
+          </button>
           <div id="universalMediaUploadControls" style="display:none;margin-top:8px;">
             <button id="universalMediaUploadBtn" type="button">+ Media uploaden</button>
             <input id="universalMediaUpload" type="file" accept="image/*,video/*,audio/*" style="display:none" />
@@ -536,7 +539,7 @@
   <script src="js/questions/vragen-galerij.js"></script>
   <script src="js/rounds/round-galerij.js"></script>
   <script src="js/core.js?v=3"></script>
-  <script src="js/streamerbot-integration.js?v=5"></script>
+  <script src="js/streamerbot-integration.js?v=8"></script>
   <script src="js/questions/vragen-collectiefgeheugen.js"></script>
   <script src="js/rounds/round-collectiefgeheugen.js"></script>
   <script src="js/questions/vragen-finale.js"></script>
@@ -628,9 +631,13 @@
           hasLoadedConfig &&
           typeof isUniversalMediaRuntimeUploadEnabled === 'function' &&
           isUniversalMediaRuntimeUploadEnabled();
+        const donationOverviewEnabled =
+          hasLoadedConfig &&
+          gameConfig?.settings?.hostCheats?.forceStreamerBot === true &&
+          gameConfig?.settings?.streamerBotDonations?.enabled === true;
 
         universalMediaPanel.style.display =
-          hasLoadedConfig && (mediaItems.length > 0 || runtimeUploadsEnabled) ? '' : 'none';
+          hasLoadedConfig && (mediaItems.length > 0 || runtimeUploadsEnabled || donationOverviewEnabled) ? '' : 'none';
         universalMediaUploadControls.style.display = runtimeUploadsEnabled ? '' : 'none';
         if (!hasLoadedConfig || (activeUniversalMediaId && !mediaItems.some(
           (media) => getUniversalMediaId(media) === activeUniversalMediaId
