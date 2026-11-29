@@ -36,22 +36,6 @@ const galerijQuestions = [
     ]
   },
   {
-    theme: "Banksy",
-    folder: "Banksy",
-    images: [
-      { src: "galerij/Banksy/1_Banksy.png", answer: "Banksy" },
-      { src: "galerij/Banksy/2_Leonardo da Vinci.png", answer: "Leonardo da Vinci" },
-      { src: "galerij/Banksy/3_Piet Mondriaan.png", answer: "Piet Mondriaan" },
-      { src: "galerij/Banksy/4_Jackson Pollock.png", answer: "Jackson Pollock" },
-      { src: "galerij/Banksy/5_Frida Kahlo.png", answer: "Frida Kahlo" },
-      { src: "galerij/Banksy/6_René Magritte.png", answer: "René Magritte" },
-      { src: "galerij/Banksy/7_Pablo Picasso.png", answer: "Pablo Picasso" },
-      { src: "galerij/Banksy/8_Andy Warhol.png", answer: "Andy Warhol" },
-      { src: "galerij/Banksy/9_Vincent van Gogh.png", answer: "Vincent van Gogh" },
-      { src: "galerij/Banksy/10_Edvard Munch.png", answer: "Edvard Munch" },
-    ]
-  },
-  {
     theme: "Imitatiemerken",
     folder: "Imitatiemerken",
     images: [

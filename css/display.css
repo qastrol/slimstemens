@@ -497,6 +497,7 @@ body {
 .lobby-photo img {
   width: 220px;
   height: 220px;
+  transition: transform 0.3s ease-in-out;
   object-fit: cover;
   border-radius: 16px;
   border: 6px solid rgba(255, 255, 255, 0.2);
@@ -3043,6 +3044,32 @@ body {
   letter-spacing: 0.05em;
   text-transform: lowercase;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.bumper-sponsor-credit {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 1800px;
+  color: #fff;
+  font-family: 'Formula Condensed Bold', Impact, sans-serif;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.bumper-sponsor-credit[hidden] {
+  display: none;
+}
+
+.bumper-sponsor-label {
+  color: #ffe4a8;
+  font-size: 2.8em;
+  text-transform: lowercase;
+}
+
+.bumper-sponsor-names {
+  font-size: 2.8em;
+  line-height: 1.05;
 }
 
 @media (prefers-reduced-motion: reduce) {

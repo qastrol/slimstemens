@@ -8,6 +8,8 @@ let playerModeSettings = { playerCount: 3, questionsPerRound: 1 };
 let bumpersEnabled = true;
 let roundBumperSequence = 0;
 let pendingRoundBumper = null;
+const roundBumperSponsors = [];
+const flippedPlayerProfiles = new Set();
 let introEnabled = false;
 let outroEnabled = false;
 let introText = '';
@@ -828,6 +830,24 @@ function revealRandomHostAnswer() {
   return true;
 }
 
+function toggleHostProfileFlip(player) {
+  if (!hostCheatsEnabled || !players.includes(player)) {
+    throw new Error('Deze hostfunctie is niet beschikbaar.');
+  }
+
+  const isFlipped = !flippedPlayerProfiles.has(player.index);
+  if (isFlipped) flippedPlayerProfiles.add(player.index);
+  else flippedPlayerProfiles.delete(player.index);
+
+  sendDisplayUpdate({
+    type: 'player_profile_flip',
+    playerIndex: player.index,
+    isFlipped
+  });
+  flash(`Profielfoto van ${player.name} ${isFlipped ? 'ondersteboven gezet' : 'teruggedraaid'}.`);
+  return true;
+}
+
 function renderHostCheatControls() {
   const panel = document.getElementById('hostCheatPanel');
   const playerSelect = document.getElementById('hostCheatPlayer');
@@ -1156,6 +1176,28 @@ function applyStreamerBotHostRequest(request) {
           return setHostAnswerMultiplier(getRequiredPlayer(), 2, true);
         case 'revealAnswer':
           return revealRandomHostAnswer();
+        case 'flipPlayerProfile':
+          return toggleHostProfileFlip(getRequiredPlayer());
+        case 'addBumperSponsor': {
+          if (players.length === 0) {
+            throw new Error('Start eerst een spel voordat je een bumper-sponsor toevoegt.');
+          }
+          const sponsorName = typeof args.sponsorName === 'string'
+            ? args.sponsorName.trim().slice(0, 60)
+            : '';
+          if (!sponsorName) {
+            throw new Error('Geef een geldige sponsorName mee.');
+          }
+
+          const alreadyAdded = roundBumperSponsors.some(sponsor =>
+            sponsor.toLocaleLowerCase() === sponsorName.toLocaleLowerCase()
+          );
+          if (!alreadyAdded) roundBumperSponsors.push(sponsorName);
+          flash(alreadyAdded
+            ? `${sponsorName} was al als bumper-sponsor toegevoegd.`
+            : `${sponsorName} toegevoegd als bumper-sponsor.`);
+          return true;
+        }
         case 'setQuizName': {
           const titlePrefix = typeof args.titlePrefix === 'string' ? args.titlePrefix.trim() : '';
           const titleSuffix = typeof args.titleSuffix === 'string' ? args.titleSuffix.trim() : '';
@@ -1854,6 +1896,7 @@ function showRoundBumper(roundKey, callback) {
   sendDisplayUpdate({
     type: 'show_bumper',
     roundTitle,
+    sponsors: roundBumperSponsors.slice(),
     bumperId
   });
 }
@@ -1920,12 +1963,14 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
   pendingStreamerBotHostRequests.length = 0;
   recentStreamerBotHostRequests.length = 0;
   consumedStreamerBotStackActionWindows.clear();
+  flippedPlayerProfiles.clear();
   notifyStreamerBotRequestListsUpdated();
   pendingHostTimerSpeeds.clear();
   pendingHostTimerSpeedStacks.clear();
   pendingHostAnswerMultipliers.clear();
   pendingHostAnswerMultiplierStacks.clear();
   activeHostAnswerMultipliers.clear();
+  roundBumperSponsors.length = 0;
 
   
   players = await Promise.all(nameInputs.map(async (nameInput, i) => {
@@ -1999,6 +2044,8 @@ document.getElementById('resetBtn').addEventListener('click', ()=>{
   pendingHostAnswerMultipliers.clear();
   pendingHostAnswerMultiplierStacks.clear();
   activeHostAnswerMultipliers.clear();
+  roundBumperSponsors.length = 0;
+  flippedPlayerProfiles.clear();
   players = [];
   renderPlayers();
   currentRoundIndex = 0;

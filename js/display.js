@@ -1,5 +1,6 @@
 let currentScene = null;
 let roundBumperState = null;
+const flippedPlayerProfiles = new Set();
 let players = [];
 let universalMediaActiveAudio = null;
 let universalMediaActiveVideo = null;
@@ -789,6 +790,9 @@ function connectWebSocket() {
       case 'donation_overview':
         handleDonationOverviewUpdate(data);
         break;
+      case 'player_profile_flip':
+        handlePlayerProfileFlip(data);
+        break;
       case 'host_answer_reveal':
         showHostAnswerReveal(data.answer);
         break;
@@ -808,6 +812,8 @@ function connectWebSocket() {
 
       case 'scene_change':
         if (data.scene === 'lobby') {
+          flippedPlayerProfiles.clear();
+          updateLobbyPhotoFlips();
           resetCandidateScoreRotations();
           universalPerspectivePreviousScene = null;
           clearUniversalPerspective();
@@ -1125,6 +1131,8 @@ function handleAudioMessage(data) {
         const bumperOverlay = document.getElementById('roundBumperOverlay');
         const bumperOval = document.getElementById('roundBumperOval');
         const bumperTitle = document.getElementById('bumperRoundTitle');
+        const sponsorCredit = document.getElementById('bumperSponsorCredit');
+        const sponsorNames = document.getElementById('bumperSponsorNames');
         if (!bumperOverlay || !bumperOval || !bumperTitle) {
           console.error('De rondebumper kan niet worden getoond: de overlay ontbreekt.');
           break;
@@ -1135,6 +1143,15 @@ function handleAudioMessage(data) {
           phase: 'entering'
         };
         bumperTitle.textContent = data.roundTitle || 'RONDE';
+        const sponsors = Array.isArray(data.sponsors)
+          ? data.sponsors.filter(name => typeof name === 'string' && name.trim())
+          : [];
+        if (sponsorCredit && sponsorNames) {
+          sponsorNames.textContent = sponsors.length > 2
+            ? `${sponsors.slice(0, -1).join(', ')} en ${sponsors[sponsors.length - 1]}`
+            : sponsors.join(' en ');
+          sponsorCredit.hidden = sponsors.length === 0;
+        }
         bumperOval.onanimationend = handleRoundBumperAnimationEnd;
         bumperOverlay.classList.remove('is-entering', 'is-exiting');
         bumperOverlay.classList.add('is-active');
@@ -1581,7 +1598,44 @@ function resetCandidateScoreRotations() {
 function renderLobby(players, containerId = 'lobbyPlayerImages'){
     const container = document.getElementById(containerId);
     if(!container) return;
-    container.innerHTML = players.map(p => `<div class="lobby-photo" data-player-index="${p.index}"><img src="${p.photoUrl || 'assets/avatar.png'}"><div>${p.name}</div></div>`).join('');
+    container.innerHTML = players.map(p => `<div class="lobby-photo" data-player-index="${p.index}"><img src="${p.photoUrl || 'assets/avatar.png'}" alt="${p.name}"><div>${p.name}</div></div>`).join('');
+    updateLobbyPhotoFlips();
+}
+
+function handlePlayerProfileFlip(data) {
+    const playerIndex = Number(data.playerIndex);
+    if (!Number.isInteger(playerIndex)) return;
+
+    if (data.isFlipped === true) flippedPlayerProfiles.add(playerIndex);
+    else flippedPlayerProfiles.delete(playerIndex);
+    updateLobbyPhotoFlips(playerIndex);
+}
+
+function updateLobbyPhotoFlips(playerIndex) {
+    const containerIds = [
+        'lobbyPlayerImages',
+        'lobbyStandingsPlayerImages',
+        'standingsLobbyPlayerImages',
+        'threeSixNineLobbyPlayerImages',
+        'introLobbyPlayerImages',
+        'outroLobbyPlayerImages',
+        'finaleEndLobbyPlayerImages'
+    ];
+
+    containerIds.forEach(containerId => {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        const photoCards = playerIndex === undefined
+            ? container.querySelectorAll('.lobby-photo[data-player-index]')
+            : [container.querySelector(`.lobby-photo[data-player-index="${playerIndex}"]`)].filter(Boolean);
+        photoCards.forEach(card => {
+            const image = card.querySelector('img');
+            if (!image) return;
+            const index = Number(card.dataset.playerIndex);
+            image.style.transform = flippedPlayerProfiles.has(index) ? 'rotate(180deg)' : '';
+        });
+    });
 }
 
 

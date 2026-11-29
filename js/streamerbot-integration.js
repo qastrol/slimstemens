@@ -19,6 +19,8 @@
     slowDownTimer: 'Timer vertragen',
     doubleAnswerPoints: 'Punten verdubbelen',
     revealAnswer: 'Antwoord onthullen',
+    flipPlayerProfile: 'Profielfoto omdraaien',
+    addBumperSponsor: 'Bumper-sponsor toevoegen',
     setQuizName: 'Quiznaam wijzigen',
     swapPlayers: 'Scores wisselen',
     swapPlayersKeepScores: 'Stoelen wisselen (scores behouden)'
@@ -161,13 +163,15 @@
         .filter(name => typeof name === 'string' && name.trim())
         .map(name => name.trim())
         .join(' en ');
+      const sponsorName = typeof args.sponsorName === 'string' ? args.sponsorName.trim() : '';
 
       const item = document.createElement('li');
       item.className = 'streamerbot-command-entry';
       const donor = document.createElement('strong');
       donor.textContent = donationName;
       const action = document.createElement('span');
-      action.textContent = playerName ? `${actionLabel} - ${playerName}` : actionLabel;
+      const actionDetail = playerName || (operation === 'addBumperSponsor' ? sponsorName : '');
+      action.textContent = actionDetail ? `${actionLabel} - ${actionDetail}` : actionLabel;
       item.append(donor, action);
 
       if (!isRecent && operation === 'revealAnswer') {
