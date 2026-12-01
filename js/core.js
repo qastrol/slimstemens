@@ -21,6 +21,7 @@ let globalTimerInterval = null;
 let thinkingTimerInterval = null;
 let activePlayerIndex = 0;
 let hostCheatsEnabled = false;
+let standardJuryMediaStreamerBotUsed = false;
 let hostTimerSpeed = 1;
 let thinkingTimerTickProgress = 0;
 let thinkingTimerPlayer = null;
@@ -978,7 +979,7 @@ function renderHostCheatControls() {
 
 }
 
-function applyHostScoreChange(player, operation, amount) {
+function applyHostScoreChange(player, operation, amount, minimumScore = 0) {
   if (!hostCheatsEnabled || !players.includes(player)) {
     flash('Deze hostfunctie is niet beschikbaar.');
     return false;
@@ -992,7 +993,11 @@ function applyHostScoreChange(player, operation, amount) {
     player.seconds += amount;
     playSFX('SFX/goed.mp3');
   } else if (operation === 'subtract') {
-    player.seconds = Math.max(0, player.seconds - amount);
+    if (minimumScore > 0 && player.seconds <= minimumScore) {
+      flash(`${player.name} heeft ${fmtS(minimumScore)} seconden of minder; er worden geen seconden afgenomen.`);
+      return true;
+    }
+    player.seconds = Math.max(minimumScore, player.seconds - amount);
     playSFX('SFX/fout.mp3');
   }
   else if (operation === 'set') player.seconds = amount;
@@ -1106,6 +1111,29 @@ function isStreamerBotStackableAction(request) {
     operation === 'doubleAnswerPoints';
 }
 
+function resolveMissingStreamerBotHostRequestPlayer(request) {
+  const args = request?.arguments;
+  const operation = args?.operation;
+  const requiresPlayer = operation === 'addScore' ||
+    operation === 'subtractScore' ||
+    operation === 'setScore' ||
+    operation === 'giveTurn' ||
+    operation === 'speedUpTimer' ||
+    operation === 'slowDownTimer' ||
+    operation === 'doubleAnswerPoints' ||
+    operation === 'flipPlayerProfile';
+  if (!requiresPlayer || !args || typeof args !== 'object') return;
+
+  const hasPlayerTarget =
+    args.playerIndex !== undefined && args.playerIndex !== null &&
+    String(args.playerIndex).trim() !== '' ||
+    typeof args.playerName === 'string' && args.playerName.trim() !== '';
+  if (hasPlayerTarget || players.length === 0) return;
+
+  const player = players[Math.floor(Math.random() * players.length)];
+  args.playerIndex = player.index;
+}
+
 function getStreamerBotStackActionWindow(request, player) {
   const operation = request?.arguments?.operation;
   if (thinkingTimerInterval &&
@@ -1124,6 +1152,7 @@ function getStreamerBotStackActionWindow(request, player) {
 }
 
 function isStreamerBotHostRequestReady(request) {
+  resolveMissingStreamerBotHostRequestPlayer(request);
   const operation = request?.arguments?.operation;
   if (operation === 'revealAnswer') return false;
   if (isStreamerBotStackableAction(request)) {
@@ -1147,10 +1176,17 @@ function applyStreamerBotHostRequest(request) {
   const args = request.arguments && typeof request.arguments === 'object'
     ? request.arguments
     : {};
+  resolveMissingStreamerBotHostRequestPlayer(request);
   const getPlayer = getStreamerBotHostRequestPlayer;
   const getRequiredPlayer = (index = args.playerIndex, name = args.playerName) => {
     const player = getPlayer(index, name);
     if (!player) {
+      const hasPlayerTarget =
+        index !== undefined && index !== null && String(index).trim() !== '' ||
+        typeof name === 'string' && name.trim() !== '';
+      if (!hasPlayerTarget && players.length === 0) {
+        throw new Error('Start eerst een spel voordat een willekeurige kandidaat wordt gekozen.');
+      }
       throw new Error('Kandidaat niet gevonden; geef een geldige playerIndex of playerName mee.');
     }
     return player;
@@ -1163,7 +1199,12 @@ function applyStreamerBotHostRequest(request) {
         case 'addScore':
           return applyHostScoreChange(getRequiredPlayer(), 'add', amount);
         case 'subtractScore':
-          return applyHostScoreChange(getRequiredPlayer(), 'subtract', amount);
+          return applyHostScoreChange(
+            getRequiredPlayer(),
+            'subtract',
+            amount,
+            args.minimumScore === 100 ? 100 : 0
+          );
         case 'setScore':
           return applyHostScoreChange(getRequiredPlayer(), 'set', amount);
         case 'giveTurn':
@@ -1176,6 +1217,31 @@ function applyStreamerBotHostRequest(request) {
           return setHostAnswerMultiplier(getRequiredPlayer(), 2, true);
         case 'revealAnswer':
           return revealRandomHostAnswer();
+        case 'enableStandardJuryMedia': {
+          if (standardJuryMediaStreamerBotUsed) {
+            throw new Error('Deze Streamer.bot-actie kan maar één keer per spel worden gebruikt.');
+          }
+          if (players.length === 0) {
+            throw new Error('Start eerst een spel voordat je de standaardjury toevoegt.');
+          }
+          const jurySettings = typeof gameConfig !== 'undefined'
+            ? gameConfig?.settings?.jury
+            : null;
+          if (jurySettings?.enabled !== true || jurySettings.type !== 'custom') {
+            throw new Error('Stel eerst een aangepast jurylid in voordat je de standaardjury toevoegt.');
+          }
+          if (jurySettings.standardImageInMedia === true) {
+            throw new Error('De standaardjury is al beschikbaar in de mediatab; deze Streamer.bot-actie kan dan niet worden gebruikt.');
+          }
+          if (typeof setStreamerBotStandardJuryMediaAvailable !== 'function') {
+            throw new Error('De mediabediening is niet beschikbaar.');
+          }
+
+          setStreamerBotStandardJuryMediaAvailable(true);
+          standardJuryMediaStreamerBotUsed = true;
+          flash('De standaardjury is beschikbaar in de mediatab als aanvullend jurylid.');
+          return true;
+        }
         case 'flipPlayerProfile':
           return toggleHostProfileFlip(getRequiredPlayer());
         case 'addBumperSponsor': {
@@ -1217,10 +1283,40 @@ function applyStreamerBotHostRequest(request) {
         }
         case 'swapPlayers':
         case 'swapPlayersKeepScores': {
-          const playerA = getRequiredPlayer();
-          const playerB = getPlayer(args.otherPlayerIndex, args.otherPlayerName);
-          if (!playerB) {
-            throw new Error('Tweede kandidaat niet gevonden; geef een geldige otherPlayerIndex of otherPlayerName mee.');
+          const hasPrimaryPlayer = args.playerIndex !== undefined && args.playerIndex !== null &&
+            String(args.playerIndex).trim() !== '' ||
+            typeof args.playerName === 'string' && args.playerName.trim() !== '';
+          const hasSecondaryPlayer = args.otherPlayerIndex !== undefined && args.otherPlayerIndex !== null &&
+            String(args.otherPlayerIndex).trim() !== '' ||
+            typeof args.otherPlayerName === 'string' && args.otherPlayerName.trim() !== '';
+          let playerA;
+          let playerB;
+
+          const randomPrimarySelection = !hasPrimaryPlayer && !hasSecondaryPlayer;
+          const randomSecondarySelection = hasPrimaryPlayer && !hasSecondaryPlayer;
+          if (randomPrimarySelection) {
+            if (players.length < 2) {
+              throw new Error('Voor een willekeurige wissel zijn minstens twee actieve kandidaten nodig.');
+            }
+            const firstIndex = Math.floor(Math.random() * players.length);
+            let secondIndex = Math.floor(Math.random() * (players.length - 1));
+            if (secondIndex >= firstIndex) secondIndex++;
+            playerA = players[firstIndex];
+            playerB = players[secondIndex];
+          } else {
+            playerA = getRequiredPlayer();
+            if (randomSecondarySelection) {
+              const otherPlayers = players.filter(player => player !== playerA);
+              if (otherPlayers.length === 0) {
+                throw new Error('Voor een willekeurige tweede kandidaat is minstens één andere actieve kandidaat nodig.');
+              }
+              playerB = otherPlayers[Math.floor(Math.random() * otherPlayers.length)];
+            } else {
+              playerB = getPlayer(args.otherPlayerIndex, args.otherPlayerName);
+            }
+            if (!playerB) {
+              throw new Error('Tweede kandidaat niet gevonden; geef een geldige otherPlayerIndex of otherPlayerName mee.');
+            }
           }
           if (playerA === playerB) throw new Error('Kies twee verschillende kandidaten om te wisselen.');
           if (args.operation === 'swapPlayersKeepScores') {
@@ -1250,9 +1346,14 @@ function applyStreamerBotHostRequest(request) {
               sendFinaleDisplayUpdate('update', 'scene-round-finale-pre', { afvallerIndex: -1 });
             }
           }
+          const randomSelectionPrefix = randomPrimarySelection
+            ? 'Geen kandidaten herkend; willekeurig gekozen: '
+            : randomSecondarySelection
+              ? `Geen tweede kandidaat herkend; ${playerA.name} blijft gekozen en ${playerB.name} is willekeurig gekozen. `
+              : '';
           flash(args.operation === 'swapPlayersKeepScores'
-            ? `${playerA.name} en ${playerB.name} wisselen van stoel; hun scores blijven bij hen.`
-            : `De scores van ${playerA.name} en ${playerB.name} zijn gewisseld; de stoelen blijven gelijk.`);
+            ? `${randomSelectionPrefix}${playerA.name} en ${playerB.name} wisselen van stoel; hun scores blijven bij hen.`
+            : `${randomSelectionPrefix}De scores van ${playerA.name} en ${playerB.name} zijn gewisseld; de stoelen blijven gelijk.`);
           return true;
         }
         default:
@@ -1278,6 +1379,7 @@ function notifyStreamerBotRequestListsUpdated() {
 }
 
 function applyAndRecordStreamerBotHostRequest(request, notify = true) {
+  resolveMissingStreamerBotHostRequestPlayer(request);
   const args = request?.arguments && typeof request.arguments === 'object'
     ? request.arguments
     : {};
@@ -1960,6 +2062,8 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
   const photoInputs = Array.from(document.querySelectorAll('.playerPhoto')).filter((_, i) => i < playerCountSelect);
   
   startSeconds = parseInt(document.getElementById('startSeconds').value)||60;
+  standardJuryMediaStreamerBotUsed = false;
+  setStreamerBotStandardJuryMediaAvailable(false);
   pendingStreamerBotHostRequests.length = 0;
   recentStreamerBotHostRequests.length = 0;
   consumedStreamerBotStackActionWindows.clear();
@@ -2035,6 +2139,8 @@ document.getElementById('applyBtn').addEventListener('click', async ()=>{
 
 document.getElementById('resetBtn').addEventListener('click', ()=>{
   window.dispatchEvent(new Event('slimstemens:game-reset'));
+  standardJuryMediaStreamerBotUsed = false;
+  setStreamerBotStandardJuryMediaAvailable(false);
   pendingStreamerBotHostRequests.length = 0;
   recentStreamerBotHostRequests.length = 0;
   consumedStreamerBotStackActionWindows.clear();

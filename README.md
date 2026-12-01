@@ -53,6 +53,7 @@ In de Electron-versie kun je de Streamer.bot-integratie gebruiken om hostacties 
 | `slowDownTimer` | Laat de timer van een kandidaat 2 keer zo langzaam lopen. | `playerIndex` of `playerName` |
 | `doubleAnswerPoints` | Verdubbel de punten voor de eerstvolgende vraag/beurt van een kandidaat. | `playerIndex` of `playerName` |
 | `revealAnswer` | Onthul een willekeurig antwoord in de huidige vraag. | Geen |
+| `enableStandardJuryMedia` | Maak de standaardjury beschikbaar in de mediatab als aanvulling op een ingeschakeld aangepast jurylid. | Geen |
 | `setQuizName` | Wijzig de quiznaam vóór en na het logo. | `titlePrefix`, `titleSuffix` |
 | `swapPlayers` | Wissel de scores van twee kandidaten. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |
 | `swapPlayersKeepScores` | Wissel  twee kandidaten van stoel. | `playerIndex` of `playerName`, en `otherPlayerIndex` of `otherPlayerName` |

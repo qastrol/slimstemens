@@ -49,7 +49,7 @@ function getUniversalMediaItems() {
   if (
     jurySettings?.enabled === true &&
     jurySettings.type === 'custom' &&
-    jurySettings.standardImageInMedia === true
+    (jurySettings.standardImageInMedia === true || streamerBotStandardJuryMediaAvailable)
   ) {
     items.push({
       type: 'photo',
@@ -62,6 +62,15 @@ function getUniversalMediaItems() {
   }
 
   return items;
+}
+
+let streamerBotStandardJuryMediaAvailable = false;
+
+function setStreamerBotStandardJuryMediaAvailable(available) {
+  streamerBotStandardJuryMediaAvailable = available;
+  if (typeof window.renderUniversalMediaControls === 'function') {
+    window.renderUniversalMediaControls();
+  }
 }
 
 function isUniversalMediaRuntimeUploadEnabled() {

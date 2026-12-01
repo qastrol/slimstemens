@@ -19,6 +19,7 @@
     slowDownTimer: 'Timer vertragen',
     doubleAnswerPoints: 'Punten verdubbelen',
     revealAnswer: 'Antwoord onthullen',
+    enableStandardJuryMedia: 'Standaardjury toevoegen aan Media',
     flipPlayerProfile: 'Profielfoto omdraaien',
     addBumperSponsor: 'Bumper-sponsor toevoegen',
     setQuizName: 'Quiznaam wijzigen',
