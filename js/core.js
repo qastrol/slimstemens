@@ -210,8 +210,13 @@ function getDiscordCurrentQuestion(roundKey) {
     let text = question.text || question.question || '';
     if (question.type === 'multiple-choice' && question.options && typeof question.options === 'object') {
       const optionLines = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
-        .filter(key => question.options[key] !== undefined && question.options[key] !== null && String(question.options[key]).trim())
-        .map(key => `- **${key}:** ${question.options[key]}`);
+        .filter(key => question.options[key] !== undefined && question.options[key] !== null)
+        .map(key => {
+          const option = question.options[key];
+          const isImageObject = option && typeof option === 'object' && option.type === 'image';
+          const optionText = isImageObject ? 'Afbeelding' : String(option).trim();
+          return `- **${key}:** ${optionText}`;
+        });
       if (optionLines.length > 0) {
         text += `\n${optionLines.join('\n')}`;
       }
