@@ -825,6 +825,7 @@ function connectWebSocket() {
 
       case 'players':
         if (Array.isArray(data.players)) players = data.players;
+        updateCandidateScoreFaces(players);
         if (desktopBridge && players.length === 0 && (!data.round || data.round === 'lobby')) {
           updateScene('waiting-electron');
           break;
@@ -1525,6 +1526,22 @@ function renderFinaleCandidatePhotos(
     updateCandidateScoreRotation(score, null, false);
     score.classList.remove('active-player', 'timer-running');
   }
+}
+
+function updateCandidateScoreFaces(playersData) {
+  if (!Array.isArray(playersData)) return;
+
+  const playersByIndex = new Map(
+    playersData.map((player, index) => [String(player.index ?? index), player])
+  );
+  document.querySelectorAll('.finale-candidate-score').forEach(score => {
+    const playerIndex = scoreCirclePlayerAssignments.get(score);
+    if (playerIndex === null || playerIndex === undefined) return;
+
+    const player = playersByIndex.get(playerIndex);
+    const scoreFace = score.querySelector('.score-oval-face');
+    if (player && scoreFace) scoreFace.textContent = player.seconds ?? '';
+  });
 }
 
 function normalizeScoreRotation(phase) {
