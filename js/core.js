@@ -181,6 +181,35 @@ function sendDiscordWebhookMessage(content) {
     });
 }
 
+function formatDiscordDonationAmount(amountCents) {
+  const negative = amountCents < 0;
+  const absoluteCents = Math.abs(amountCents);
+  const euros = Math.floor(absoluteCents / 100).toLocaleString('nl-NL');
+  const cents = absoluteCents % 100;
+  return `${negative ? '-' : ''}€${euros}${cents === 0 ? ',-' : `,${String(cents).padStart(2, '0')}`}`;
+}
+
+window.addEventListener('slimstemens:streamerbot-donation', event => {
+  if (!getDiscordWebhookSettings() ||
+      document.getElementById('streamerBotEnabled')?.checked !== true ||
+      document.getElementById('hostCheatsEnabledCheckbox')?.checked !== true) {
+    return;
+  }
+
+  const donation = event.detail || {};
+  const donorName = typeof donation.name === 'string' && donation.name.trim()
+    ? donation.name.trim()
+    : 'onbekend';
+  const rawAmount = String(donation.rawAmount || '').trim().replace(/[^\d.,+-]/g, '').slice(0, 40);
+  const amount = Number.isSafeInteger(donation.amountCents)
+    ? formatDiscordDonationAmount(donation.amountCents)
+    : rawAmount ? `€${rawAmount}` : 'onbekend bedrag';
+  const message = typeof donation.message === 'string' ? donation.message.trim() : '';
+  sendDiscordWebhookMessage(
+    `**Donatie**\n${donorName} heeft ${amount} gedoneerd${message ? `: ${message}` : '.'}`
+  );
+});
+
 function getDiscordPuzzelImageName(word) {
   const imageUrl = String(word.url || word.src || '').trim();
   const fallbackName = word.alt || word.label || word.name || 'afbeelding';
@@ -1139,6 +1168,20 @@ function resolveMissingStreamerBotHostRequestPlayer(request) {
   args.playerIndex = player.index;
 }
 
+const MAX_HOST_QUIZ_TITLE_LENGTH = 50;
+
+function normalizeHostQuizTitleParts(titlePrefix, titleSuffix) {
+  const prefix = String(titlePrefix ?? '').trim();
+  const suffix = String(titleSuffix ?? '').trim();
+  const normalizedPrefix = prefix.slice(0, MAX_HOST_QUIZ_TITLE_LENGTH).trimEnd();
+  const remainingLength = MAX_HOST_QUIZ_TITLE_LENGTH - normalizedPrefix.length;
+
+  return {
+    titlePrefix: normalizedPrefix,
+    titleSuffix: suffix.slice(0, remainingLength).trimEnd()
+  };
+}
+
 function getStreamerBotStackActionWindow(request, player) {
   const operation = request?.arguments?.operation;
   if (thinkingTimerInterval &&
@@ -1159,6 +1202,7 @@ function getStreamerBotStackActionWindow(request, player) {
 function isStreamerBotHostRequestReady(request) {
   resolveMissingStreamerBotHostRequestPlayer(request);
   const operation = request?.arguments?.operation;
+  if (operation === 'setQuizName') return true;
   if (operation === 'revealAnswer') return false;
   if (isStreamerBotStackableAction(request)) {
     const args = request.arguments;
@@ -1270,13 +1314,11 @@ function applyStreamerBotHostRequest(request) {
           return true;
         }
         case 'setQuizName': {
-          const titlePrefix = typeof args.titlePrefix === 'string' ? args.titlePrefix.trim() : '';
-          const titleSuffix = typeof args.titleSuffix === 'string' ? args.titleSuffix.trim() : '';
-          if (!titlePrefix) throw new Error('titlePrefix mag niet leeg zijn.');
+          const titleParts = normalizeHostQuizTitleParts(args.titlePrefix, args.titleSuffix);
+          if (!titleParts.titlePrefix) throw new Error('titlePrefix mag niet leeg zijn.');
           const branding = {
             ...(typeof getBrandingSettings === 'function' ? getBrandingSettings() : {}),
-            titlePrefix: titlePrefix.slice(0, 80),
-            titleSuffix: titleSuffix.slice(0, 80)
+            ...titleParts
           };
           if (typeof gameConfig !== 'undefined') {
             gameConfig ||= {};
@@ -1374,6 +1416,155 @@ function isStreamerBotHostClockRunning() {
     (typeof klok369IsPlaying !== 'undefined' && klok369IsPlaying);
 }
 
+function captureStreamerBotHostActionState(request) {
+  const args = request?.arguments || {};
+  const player = getStreamerBotHostRequestPlayer(args.playerIndex, args.playerName);
+  return {
+    player,
+    playerScore: player?.seconds,
+    activePlayerIndex,
+    players: players.map(candidate => ({
+      player: candidate,
+      index: candidate.index,
+      position: candidate.position,
+      seconds: candidate.seconds
+    })),
+    title: typeof getBrandingFullTitle === 'function' ? getBrandingFullTitle() : '',
+    sponsorExists: typeof args.sponsorName === 'string' &&
+      roundBumperSponsors.some(sponsor =>
+        sponsor.toLocaleLowerCase() === args.sponsorName.trim().toLocaleLowerCase()
+      ),
+    revealChoices: args.operation === 'revealAnswer'
+      ? getHostRevealChoices().map(choice => choice.answer)
+      : []
+  };
+}
+
+function getStreamerBotHostActionLog(request, previousState) {
+  const args = request?.arguments || {};
+  if (args.discordDonationLog !== true || !getDiscordWebhookSettings()) return '';
+
+  const operation = args.operation;
+  const descriptions = {
+    addScore: 'seconden geven aan kandidaat',
+    subtractScore: 'seconden afnemen van kandidaat',
+    setScore: 'de score van een kandidaat instellen',
+    flipPlayerProfile: 'de profielfoto van een kandidaat omdraaien',
+    addBumperSponsor: 'de naam aan de rondebumper toevoegen',
+    setQuizName: 'de quiznaam aanpassen',
+    swapPlayersKeepScores: 'twee kandidaten van stoel laten wisselen',
+    giveTurn: 'een kandidaat de beurt geven',
+    revealAnswer: 'een nog niet onthuld antwoord in de huidige vraag zichtbaar maken',
+    slowDownTimer: 'de klok van een kandidaat twee keer zo langzaam laten lopen',
+    speedUpTimer: 'de klok van een kandidaat twee keer zo snel laten lopen',
+    enableStandardJuryMedia: 'Maarten van Rossem als extra jurylid tonen',
+    doubleAnswerPoints: 'een kandidaat bij de eerstvolgende vraag dubbele antwoordpunten geven',
+    swapPlayers: 'de scores van twee kandidaten wisselen'
+  };
+  const description = descriptions[operation];
+  if (!description) return '';
+
+  const player = previousState.player;
+  const playerName = player?.name || 'onbekende kandidaat';
+  let outcome = '';
+  switch (operation) {
+    case 'addScore':
+    case 'subtractScore':
+    case 'setScore': {
+      const newScore = player?.seconds;
+      if (Number.isFinite(previousState.playerScore) && Number.isFinite(newScore)) {
+        const change = newScore - previousState.playerScore;
+        outcome = change === 0
+          ? operation === 'subtractScore' && args.minimumScore === 100 && newScore <= 100
+            ? `${playerName} had ${newScore} seconden; er zijn geen seconden afgenomen omdat de score niet onder 100 zakt.`
+            : `${playerName}: geen wijziging; score blijft ${newScore} seconden.`
+          : `${playerName}: score gewijzigd van ${previousState.playerScore} naar ${newScore} seconden (${change > 0 ? '+' : ''}${change}).`;
+      }
+      break;
+    }
+    case 'flipPlayerProfile':
+      outcome = `De profielfoto van ${playerName} is ${flippedPlayerProfiles.has(player.index) ? 'ondersteboven gezet' : 'teruggedraaid'}.`;
+      break;
+    case 'addBumperSponsor': {
+      const sponsorName = typeof args.sponsorName === 'string' ? args.sponsorName.trim() : '';
+      outcome = previousState.sponsorExists
+        ? `${sponsorName} stond al op de rondebumper.`
+        : `Aan de rondebumper toegevoegd: "Mede mogelijk gemaakt door: ${sponsorName}".`;
+      break;
+    }
+    case 'setQuizName': {
+      const title = typeof getBrandingFullTitle === 'function' ? getBrandingFullTitle() : '';
+      outcome = `Quiznaam gewijzigd van "${previousState.title}" naar "${title}".`;
+      break;
+    }
+    case 'swapPlayersKeepScores': {
+      const movedPlayers = previousState.players
+        .filter(entry => entry.player.index !== entry.index || entry.player.position !== entry.position)
+        .map(entry => entry.player.name);
+      outcome = movedPlayers.length >= 2
+        ? `${movedPlayers[0]} en ${movedPlayers[1]} hebben van stoel gewisseld; hun scores bleven gelijk.`
+        : 'De stoelen zijn gewisseld; de scores bleven gelijk.';
+      break;
+    }
+    case 'swapPlayers': {
+      const changedScores = previousState.players
+        .filter(entry => entry.player.seconds !== entry.seconds)
+        .map(entry => `${entry.player.name}: ${entry.seconds} → ${entry.player.seconds} seconden`);
+      outcome = changedScores.length
+        ? `Scores gewisseld: ${changedScores.join('; ')}.`
+        : 'De scores zijn niet gewijzigd.';
+      break;
+    }
+    case 'giveTurn': {
+      const activePlayer = players.find(candidate => candidate.index === activePlayerIndex);
+      const previousPlayer = players.find(candidate => candidate.index === previousState.activePlayerIndex);
+      outcome = `De beurt is gegeven aan ${activePlayer?.name || playerName}${previousPlayer ? ` (was ${previousPlayer.name})` : ''}.`;
+      break;
+    }
+    case 'revealAnswer': {
+      const remainingChoices = getHostRevealChoices().map(choice => choice.answer);
+      const revealedAnswer = previousState.revealChoices.find(answer => {
+        const remainingIndex = remainingChoices.indexOf(answer);
+        if (remainingIndex < 0) return true;
+        remainingChoices.splice(remainingIndex, 1);
+        return false;
+      });
+      outcome = revealedAnswer
+        ? `Onthuld antwoord: ${revealedAnswer}.`
+        : 'Er is een antwoord onthuld.';
+      break;
+    }
+    case 'slowDownTimer':
+    case 'speedUpTimer': {
+      const isCurrentTurn = thinkingTimerInterval &&
+        thinkingTimerPlayer === player &&
+        getHostTimerActivePlayer() === player;
+      const speed = operation === 'speedUpTimer' ? 'twee keer zo snel' : 'twee keer zo langzaam';
+      outcome = `De klok van ${playerName} is ${isCurrentTurn ? `nu ${speed}` : `ingesteld om de volgende beurt ${speed} te lopen`}.`;
+      break;
+    }
+    case 'doubleAnswerPoints':
+      outcome = `Dubbele antwoordpunten ingesteld voor de eerstvolgende vraag van ${playerName}.`;
+      break;
+    case 'enableStandardJuryMedia':
+      outcome = 'Maarten van Rossem is beschikbaar als extra jurylid in de mediatab.';
+      break;
+  }
+
+  const donorName = typeof args.donationName === 'string' && args.donationName.trim()
+    ? args.donationName.trim()
+    : 'onbekend';
+  const rawAmount = String(args.donationAmount || '').trim();
+  const amountCents = Number.isSafeInteger(args.donationAmountCents)
+    ? args.donationAmountCents
+    : null;
+  const rawAmountValue = rawAmount.replace(/[^\d.,+-]/g, '').slice(0, 40);
+  const donationAmount = amountCents === null
+    ? (rawAmountValue ? `€${rawAmountValue}` : '')
+    : formatDiscordDonationAmount(amountCents);
+  return `**Donatieactie**\n${donorName}${donationAmount ? ` (${donationAmount})` : ''}: Volgende actie wordt uitgevoerd: ${description}.${outcome ? `\n${outcome}` : ''}`;
+}
+
 function notifyStreamerBotRequestListsUpdated() {
   window.dispatchEvent(new CustomEvent('slimstemens:streamerbot-request-lists-updated', {
     detail: {
@@ -1388,6 +1579,7 @@ function applyAndRecordStreamerBotHostRequest(request, notify = true) {
   const args = request?.arguments && typeof request.arguments === 'object'
     ? request.arguments
     : {};
+  const previousState = captureStreamerBotHostActionState(request);
   const player = isStreamerBotStackableAction(request)
     ? getStreamerBotHostRequestPlayer(args.playerIndex, args.playerName)
     : undefined;
@@ -1405,6 +1597,8 @@ function applyAndRecordStreamerBotHostRequest(request, notify = true) {
       recentStreamerBotHostRequests.length,
       recentStreamerBotHostRequestLimit
     );
+    const actionLog = getStreamerBotHostActionLog(request, previousState);
+    if (actionLog) sendDiscordWebhookMessage(actionLog);
   }
   if (notify) notifyStreamerBotRequestListsUpdated();
   return result;
@@ -1593,17 +1787,23 @@ document.getElementById('hostCheatRevealAnswer')?.addEventListener('click', reve
 
 document.getElementById('hostCheatSetQuizName')?.addEventListener('click', () => {
   if (!hostCheatsEnabled) return;
-  const titlePrefix = document.getElementById('hostCheatQuizTitlePrefix')?.value.trim();
-  const titleSuffix = document.getElementById('hostCheatQuizTitleSuffix')?.value.trim();
-  if (!titlePrefix) {
+  const titlePrefixInput = document.getElementById('hostCheatQuizTitlePrefix');
+  const titleSuffixInput = document.getElementById('hostCheatQuizTitleSuffix');
+  const titleParts = normalizeHostQuizTitleParts(titlePrefixInput?.value, titleSuffixInput?.value);
+  if (!titleParts.titlePrefix) {
     flash('Voer tekst in voor het logo.');
     return;
   }
 
+  const wasTruncated =
+    titleParts.titlePrefix.length + titleParts.titleSuffix.length <
+    String(titlePrefixInput?.value || '').trim().length +
+    String(titleSuffixInput?.value || '').trim().length;
+  titlePrefixInput.value = titleParts.titlePrefix;
+  titleSuffixInput.value = titleParts.titleSuffix;
   const branding = {
     ...(typeof getBrandingSettings === 'function' ? getBrandingSettings() : {}),
-    titlePrefix,
-    titleSuffix
+    ...titleParts
   };
   if (typeof gameConfig !== 'undefined') {
     gameConfig ||= {};
@@ -1611,6 +1811,7 @@ document.getElementById('hostCheatSetQuizName')?.addEventListener('click', () =>
     gameConfig.settings.branding = branding;
   }
   sendDisplayUpdate({ type: 'branding_update', branding });
+  if (wasTruncated) flash(`Quiznaam ingekort tot maximaal ${MAX_HOST_QUIZ_TITLE_LENGTH} tekens.`);
 });
 
 document.getElementById('hostCheatSwapPlayers')?.addEventListener('click', () => {

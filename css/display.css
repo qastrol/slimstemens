@@ -103,6 +103,7 @@ body {
   gap: 15px;
   text-transform: lowercase;
   line-height: 1;
+  white-space: nowrap;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
 }
 
@@ -114,6 +115,7 @@ body {
   display: flex;
   align-items: center;
   gap: 15px;
+  white-space: nowrap;
   text-transform: lowercase;
   line-height: 1;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
@@ -3035,6 +3037,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 20px;
+  white-space: nowrap;
   margin: 0;
   color: #fff;
   font-family: 'Formula Condensed Bold', Impact, sans-serif;

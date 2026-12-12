@@ -374,6 +374,24 @@ button {
   font-size: 15px;
 }
 
+.host-cheat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-cheat-header h3 {
+  margin-bottom: 0;
+}
+
+.streamerbot-donation-pause {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  font-size: 16px;
+}
+
 .host-cheat-controls {
   display: grid;
   gap: 4px;

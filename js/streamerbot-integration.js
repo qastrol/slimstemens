@@ -10,6 +10,7 @@
   const pendingCommandList = document.getElementById('streamerBotPendingList');
   const recentCommandList = document.getElementById('streamerBotRecentList');
   const donationOverviewButton = document.getElementById('donationOverviewBtn');
+  const donationPauseButton = document.getElementById('streamerBotDonationPauseBtn');
   const subscriptionId = 'de-slimste-mens-host';
   const hostActionLabels = {
     addScore: 'Score verhogen',
@@ -34,7 +35,60 @@
   let gameStarted = false;
   let donationOverviewShowing = false;
   let donationStartTimeReached = false;
+  let donationActionsPaused = false;
   const donations = [];
+  const pendingDonationActionContexts = [];
+
+  function rememberDonationActionContext(args) {
+    const now = Date.now();
+    while (pendingDonationActionContexts.length &&
+        now - pendingDonationActionContexts[0].receivedAt > 10000) {
+      pendingDonationActionContexts.shift();
+    }
+
+    pendingDonationActionContexts.push({
+      name: typeof args.donationName === 'string' && args.donationName.trim()
+        ? args.donationName.trim()
+        : 'onbekend',
+      amountCents: parseDonationAmountCents(args.donationAmount),
+      rawAmount: args.donationAmount,
+      message: typeof args.donationMessage === 'string' ? args.donationMessage.trim() : '',
+      receivedAt: now
+    });
+    if (pendingDonationActionContexts.length > 100) pendingDonationActionContexts.shift();
+  }
+
+  function attachDonationActionContext(request) {
+    const args = request.arguments && typeof request.arguments === 'object'
+      ? request.arguments
+      : {};
+    request.arguments = args;
+    args.discordDonationLog = false;
+
+    const now = Date.now();
+    while (pendingDonationActionContexts.length &&
+        now - pendingDonationActionContexts[0].receivedAt > 10000) {
+      pendingDonationActionContexts.shift();
+    }
+
+    const donorName = typeof args.donationName === 'string' && args.donationName.trim()
+      ? args.donationName.trim()
+      : 'onbekend';
+    let contextIndex = -1;
+    for (let index = pendingDonationActionContexts.length - 1; index >= 0; index--) {
+      if (pendingDonationActionContexts[index].name.toLocaleLowerCase() === donorName.toLocaleLowerCase()) {
+        contextIndex = index;
+        break;
+      }
+    }
+    if (contextIndex < 0) return;
+
+    const [donation] = pendingDonationActionContexts.splice(contextIndex, 1);
+    args.donationAmount = donation.rawAmount;
+    args.donationMessage = donation.message;
+    args.donationAmountCents = donation.amountCents;
+    args.discordDonationLog = true;
+  }
 
   function isDonationTrackingEnabled() {
     return typeof configLoaded !== 'undefined' &&
@@ -53,6 +107,29 @@
     const [startHour, startMinute] = startTime.split(':').map(Number);
     const now = new Date();
     return now.getHours() * 60 + now.getMinutes() >= startHour * 60 + startMinute;
+  }
+
+  function parseDonationAmountCents(rawAmount) {
+    let numericAmount = typeof rawAmount === 'number' ? rawAmount : NaN;
+    if (typeof rawAmount === 'string' && rawAmount.trim()) {
+      let normalizedAmount = rawAmount.trim().replace(/[^\d.,+-]/g, '');
+      const lastComma = normalizedAmount.lastIndexOf(',');
+      const lastPeriod = normalizedAmount.lastIndexOf('.');
+      if (lastComma >= 0 && lastPeriod >= 0) {
+        const decimalSeparator = lastComma > lastPeriod ? ',' : '.';
+        const groupingSeparator = decimalSeparator === ',' ? '.' : ',';
+        normalizedAmount = normalizedAmount.split(groupingSeparator).join('');
+        if (decimalSeparator === ',') normalizedAmount = normalizedAmount.replace(',', '.');
+      } else {
+        normalizedAmount = normalizedAmount.replace(',', '.');
+      }
+      numericAmount = Number(normalizedAmount);
+    }
+
+    const amountCents = Math.round(numericAmount * 100);
+    return Number.isFinite(numericAmount) && Number.isSafeInteger(amountCents)
+      ? amountCents
+      : null;
   }
 
   function getDonationOverviewSummary() {
@@ -106,29 +183,15 @@
       ? args.donationName.trim()
       : 'onbekend';
     const rawAmount = args.donationAmount;
-    let numericAmount = typeof rawAmount === 'number' ? rawAmount : NaN;
-    if (typeof rawAmount === 'string' && rawAmount.trim()) {
-      let normalizedAmount = rawAmount.trim().replace(/[^\d.,+-]/g, '');
-      const lastComma = normalizedAmount.lastIndexOf(',');
-      const lastPeriod = normalizedAmount.lastIndexOf('.');
-      if (lastComma >= 0 && lastPeriod >= 0) {
-        const decimalSeparator = lastComma > lastPeriod ? ',' : '.';
-        const groupingSeparator = decimalSeparator === ',' ? '.' : ',';
-        normalizedAmount = normalizedAmount.split(groupingSeparator).join('');
-        if (decimalSeparator === ',') normalizedAmount = normalizedAmount.replace(',', '.');
-      } else {
-        normalizedAmount = normalizedAmount.replace(',', '.');
-      }
-      numericAmount = Number(normalizedAmount);
-    }
-    if (!Number.isFinite(numericAmount) || !Number.isSafeInteger(Math.round(numericAmount * 100))) {
+    const amountCents = parseDonationAmountCents(rawAmount);
+    if (amountCents === null) {
       console.warn('Streamer.bot-donatie heeft geen geldig bedrag:', rawAmount);
       return;
     }
 
     donations.push({
       name,
-      amountCents: Math.round(numericAmount * 100),
+      amountCents,
       message: typeof args.donationMessage === 'string' ? args.donationMessage.trim() : ''
     });
     if (donationOverviewShowing) sendDonationOverviewUpdate('show');
@@ -204,6 +267,16 @@
     }
   }
 
+  function updateDonationPauseButton() {
+    if (!donationPauseButton) return;
+    donationPauseButton.hidden = !hostCheatsCheckbox.checked || !enabledCheckbox.checked;
+    const label = donationActionsPaused ? 'Donatie-acties hervatten' : 'Donatie-acties pauzeren';
+    donationPauseButton.textContent = donationActionsPaused ? '▶' : '⏸';
+    donationPauseButton.setAttribute('aria-label', label);
+    donationPauseButton.title = label;
+    donationPauseButton.setAttribute('aria-pressed', String(donationActionsPaused));
+  }
+
   function renderCommandHistory(event) {
     const pending = Array.isArray(event?.detail?.pending) ? event.detail.pending : [];
     const recent = Array.isArray(event?.detail?.recent) ? event.detail.recent : [];
@@ -236,6 +309,7 @@
   function updateAvailability() {
     const available = isIntegrationAvailable();
     updateCommandHistoryVisibility();
+    updateDonationPauseButton();
     integrationOption.hidden = false;
     enabledCheckbox.disabled = !available;
     addressField.style.display = available && enabledCheckbox.checked ? 'block' : 'none';
@@ -244,7 +318,10 @@
       closeConnection();
       setStatus('Streamer.bot: niet ingeschakeld.');
     } else if (!enabledCheckbox.checked) {
+      closeConnection();
       setStatus('Streamer.bot: niet ingeschakeld.');
+    } else {
+      connect();
     }
     updateDonationOverviewAvailability();
   }
@@ -298,6 +375,19 @@
           const args = request.arguments && typeof request.arguments === 'object'
             ? request.arguments
             : {};
+          if (isDonationTrackingEnabled() && isDonationStartTimeReached()) {
+            if (!donationActionsPaused) rememberDonationActionContext(args);
+            window.dispatchEvent(new CustomEvent('slimstemens:streamerbot-donation', {
+              detail: {
+                name: typeof args.donationName === 'string' && args.donationName.trim()
+                  ? args.donationName.trim()
+                  : 'onbekend',
+                amountCents: parseDonationAmountCents(args.donationAmount),
+                rawAmount: args.donationAmount,
+                message: typeof args.donationMessage === 'string' ? args.donationMessage.trim() : ''
+              }
+            }));
+          }
           recordDonation(args);
         }
         return;
@@ -310,10 +400,16 @@
       return;
     }
 
+    if (donationActionsPaused) {
+      setStatus('Streamer.bot: donatie-acties gepauzeerd; inkomende actie genegeerd.');
+      return;
+    }
+
     try {
       if (!isIntegrationAvailable() || !enabledCheckbox.checked) {
         throw new Error('De Streamer.bot-integratie is uitgeschakeld.');
       }
+      attachDonationActionContext(request);
       const executed = window.executeStreamerBotHostRequest(request);
       if (executed === 'queued') {
         setStatus('Streamer.bot: opdracht wacht op het juiste uitvoermoment.');
@@ -384,13 +480,11 @@
 
   enabledCheckbox.addEventListener('change', () => {
     updateCommandHistoryVisibility();
+    updateDonationPauseButton();
     addressField.style.display = isIntegrationAvailable() && enabledCheckbox.checked ? 'block' : 'none';
     updateDonationOverviewAvailability();
-    if (enabledCheckbox.checked && isIntegrationAvailable() && gameStarted) {
+    if (enabledCheckbox.checked && isIntegrationAvailable()) {
       connect();
-    } else if (enabledCheckbox.checked && isIntegrationAvailable()) {
-      closeConnection();
-      setStatus('Streamer.bot: klaar; start het spel om te verbinden.');
     } else {
       closeConnection();
       setStatus('Streamer.bot: niet ingeschakeld.');
@@ -400,11 +494,18 @@
   urlInput.addEventListener('change', () => {
     if (!enabledCheckbox.checked || !isIntegrationAvailable()) return;
     closeConnection();
-    if (gameStarted) connect();
-    else setStatus('Streamer.bot: adres opgeslagen; start het spel om te verbinden.');
+    connect();
   });
 
   hostCheatsCheckbox.addEventListener('change', updateAvailability);
+  donationPauseButton?.addEventListener('click', () => {
+    donationActionsPaused = !donationActionsPaused;
+    if (donationActionsPaused) pendingDonationActionContexts.length = 0;
+    updateDonationPauseButton();
+    setStatus(donationActionsPaused
+      ? 'Streamer.bot: donatie-acties gepauzeerd; inkomende acties worden genegeerd.'
+      : 'Streamer.bot: donatie-acties hervat.');
+  });
   donationOverviewButton?.addEventListener('click', () => {
     try {
       setDonationOverviewShowing(!donationOverviewShowing);
@@ -453,10 +554,10 @@
     gameStarted = false;
     donationStartTimeReached = false;
     donations.length = 0;
+    pendingDonationActionContexts.length = 0;
     updateDonationOverviewAvailability();
-    closeConnection();
     if (enabledCheckbox.checked && isIntegrationAvailable()) {
-      setStatus('Streamer.bot: klaar; start het spel om te verbinden.');
+      connect();
     }
   });
   updateAvailability();
