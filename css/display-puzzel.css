@@ -730,7 +730,12 @@
   font-size: 2.2em;
   font-weight: bold;
   text-transform: uppercase;
-  transition: all 0.3s ease;
+  transition:
+    transform 0.3s ease,
+    box-shadow 0.3s ease,
+    background-color 0.3s ease,
+    color 0.3s ease,
+    border-color 0.3s ease;
 }
 
 .puzzel-word-has-image {
@@ -971,6 +976,14 @@
     color: #eee;
     text-align: center;
     border-radius: 10px;
+}
+
+.puzzel-word.puzzel-word-size-short {
+    font-size: 2.15em;
+}
+
+.puzzel-word.puzzel-word-size-long {
+    font-size: 1.85em;
 }
 
 .puzzel-word.found {

@@ -2879,7 +2879,7 @@ function handlePuzzelDisplayUpdate(data) {
                 })
                 .join('');
               animateNewlyFoundAnswers(puzzelTableEl, getAnswerRevealKey(data, 'puzzel'));
-              requestAnimationFrame(() => adjustPuzzelWordFontSizes(puzzelTableEl));
+              adjustPuzzelWordFontSizes(puzzelTableEl);
             puzzelTableEl.style.transition = 'opacity 0.3s ease';
             puzzelTableEl.style.opacity = 1;
         } else {
@@ -2980,7 +2980,11 @@ function adjustPuzzelWordFontSizes(puzzelTableEl) {
 
   wordEls.forEach((wordEl) => {
     wordEl.style.fontSize = '';
-    wordEl.classList.remove('puzzel-word-compact');
+    wordEl.classList.remove(
+      'puzzel-word-compact',
+      'puzzel-word-size-short',
+      'puzzel-word-size-long'
+    );
 
     const fullText = (wordEl.textContent || '').trim();
     if (!fullText) return;
@@ -2994,24 +2998,45 @@ function adjustPuzzelWordFontSizes(puzzelTableEl) {
 
     const computed = window.getComputedStyle(wordEl);
     const baseFontSize = parseFloat(computed.fontSize) || 32;
+    const horizontalPadding = (parseFloat(computed.paddingLeft) || 0) + (parseFloat(computed.paddingRight) || 0);
+    const horizontalBorder = (parseFloat(computed.borderLeftWidth) || 0) + (parseFloat(computed.borderRightWidth) || 0);
+    const availableWidth = Math.max(0, wordEl.clientWidth - horizontalPadding - horizontalBorder - 6);
 
     measurer.style.fontFamily = computed.fontFamily;
     measurer.style.fontWeight = computed.fontWeight;
     measurer.style.fontSize = `${baseFontSize}px`;
     measurer.style.letterSpacing = computed.letterSpacing;
+    measurer.style.lineHeight = computed.lineHeight;
+    measurer.style.textTransform = computed.textTransform;
+    measurer.style.whiteSpace = 'normal';
+    measurer.style.width = `${availableWidth}px`;
+    measurer.textContent = fullText;
+
+    const lineHeight = parseFloat(computed.lineHeight) || baseFontSize * 1.2;
+    const lineCount = Math.max(1, Math.round(measurer.getBoundingClientRect().height / lineHeight));
+
+    if (lineCount === 1) {
+      wordEl.classList.add('puzzel-word-size-short');
+    } else if (lineCount >= 3) {
+      wordEl.classList.add('puzzel-word-size-long');
+    }
+
+    const adjustedComputed = window.getComputedStyle(wordEl);
+    const adjustedFontSize = parseFloat(adjustedComputed.fontSize) || baseFontSize;
+
+    measurer.style.whiteSpace = 'nowrap';
+    measurer.style.width = 'auto';
+    measurer.style.fontSize = `${adjustedFontSize}px`;
     measurer.textContent = longestToken;
 
     const tokenWidth = measurer.getBoundingClientRect().width;
-    const horizontalPadding = (parseFloat(computed.paddingLeft) || 0) + (parseFloat(computed.paddingRight) || 0);
-    const horizontalBorder = (parseFloat(computed.borderLeftWidth) || 0) + (parseFloat(computed.borderRightWidth) || 0);
-    const availableWidth = Math.max(0, wordEl.clientWidth - horizontalPadding - horizontalBorder - 6);
 
     if (tokenWidth <= availableWidth || availableWidth <= 0) return;
 
     const scale = Math.max(0.62, Math.min(1, availableWidth / tokenWidth));
-    const resizedFont = Math.max(18, Math.floor(baseFontSize * scale));
+    const resizedFont = Math.max(18, Math.floor(adjustedFontSize * scale));
 
-    if (resizedFont < baseFontSize) {
+    if (resizedFont < adjustedFontSize) {
       wordEl.style.fontSize = `${resizedFont}px`;
       wordEl.classList.add('puzzel-word-compact');
     }
